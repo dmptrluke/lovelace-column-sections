@@ -33,6 +33,7 @@ jobs:
         run: |
           filename="$(node -p "require('./hacs.json').filename")"
           test -s "dist/$filename"
+          node --input-type=module -e 'import { readFileSync } from "node:fs"; import assert from "node:assert/strict"; const license = readFileSync("LICENSE", "utf8").trimEnd(); assert(readFileSync(process.argv[1], "utf8").includes(license));' "dist/$filename"
           node --check "dist/$filename"
           sha256sum "dist/$filename"
       - uses: actions/upload-artifact@v4
