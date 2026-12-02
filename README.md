@@ -1,4 +1,4 @@
-# Column Sections
+# Column Sections [![Build status](https://img.shields.io/github/actions/workflow/status/dmptrluke/lovelace-column-sections/check.yml?branch=main)](https://github.com/dmptrluke/lovelace-column-sections/actions/workflows/check.yml)
 
 Column Sections is a custom Home Assistant dashboard view with independently arranged, responsive columns. Each column stacks its sections vertically, with separate arrangements for desktop, tablet and mobile.
 
@@ -18,8 +18,8 @@ Requires Home Assistant 2026.11.3 or newer.
 
 ### Marketplace
 
-1. Open **Settings → Marketplace** and choose **Custom repositories** from the menu.
-2. Add `https://github.com/dmptrluke/lovelace-column-sections` with the Dashboard category.
+1. Open **Settings → Marketplace** and select **Add from link**.
+2. Enter `https://github.com/dmptrluke/lovelace-column-sections` and select **Add**. Connect your GitHub account if prompted, and select Dashboard if asked for the type.
 3. Install Column Sections and reload the dashboard.
 
 The Marketplace registers the JavaScript module for dashboards that manage resources in storage mode. For YAML-managed resources, use the resource URL provided by the installer.
