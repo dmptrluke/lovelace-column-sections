@@ -28,7 +28,7 @@ The Marketplace registers the JavaScript module for dashboards that manage resou
 
 1. Download `column-sections.js` from the [latest release](https://github.com/dmptrluke/lovelace-column-sections/releases/latest).
 2. Copy it to `www/column-sections.js` in your Home Assistant configuration directory.
-3. In **Settings → Dashboards → Resources**, add `/local/column-sections.js?v=0.8.0` as a JavaScript module.
+3. In **Settings → Dashboards → Resources**, add `/local/column-sections.js?v=0.8.1` as a JavaScript module.
 4. Reload Home Assistant in your browser.
 
 For YAML-managed resources, add the module to the existing resource list:
@@ -36,7 +36,7 @@ For YAML-managed resources, add the module to the existing resource list:
 ```yaml
 lovelace:
   resources:
-    - url: /local/column-sections.js?v=0.8.0
+    - url: /local/column-sections.js?v=0.8.1
       type: module
 ```
 
