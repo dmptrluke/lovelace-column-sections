@@ -44,12 +44,10 @@ beforeAll(() => {
       path?: NativeElement["path"];
       _createSection() {
         this.dispatchEvent(
-          new CustomEvent("show-dialog", {
-            detail: {
-              dialogTag: "hui-dialog-create-section",
-              dialogImport: importPicker,
-              dialogParams: { lovelace: this.lovelace, containerPath: this.path },
-            },
+          nativeEvent("show-dialog", {
+            dialogTag: "hui-dialog-create-section",
+            dialogImport: importPicker,
+            dialogParams: { lovelace: this.lovelace, containerPath: this.path },
           }),
         );
       }
@@ -441,4 +439,36 @@ it("uses the native section handle exception and scroll surface for swipe naviga
   expect(dialog.querySelector(".layout-board")?.matches(".ha-scrollbar")).toBe(true);
   for (const handle of dialog.querySelectorAll(".layout-handle"))
     expect(handle.matches(".section-actions .handle")).toBe(true);
+});
+
+it("opens the native picker from the actual Add section button and saves into its column", async () => {
+  const x = setup();
+  const listener = vi.fn();
+  x.host.addEventListener("show-dialog", listener);
+  const buttons = [...x.host.root.querySelectorAll<HTMLButtonElement>(".column-add")];
+  expect(buttons).toHaveLength(3);
+  buttons[1].click();
+  await flush();
+  expect(listener).toHaveBeenCalledTimes(1);
+  const { lovelace, containerPath } = listener.mock.calls[0][0].detail.dialogParams;
+  expect(containerPath).toEqual(["views", 0]);
+  const proposed = structuredClone(lovelace.config);
+  proposed.views[0].sections.push({ cards: [{ type: "heading", heading: "New section" }] });
+  await lovelace.saveConfig(proposed);
+  expect(x.saveConfig).toHaveBeenCalledTimes(1);
+  expect(x.saveConfig.mock.calls[0][0]).toEqual(
+    expect.objectContaining({
+      views: [
+        expect.objectContaining({
+          sections: expect.arrayContaining([
+            expect.objectContaining({
+              cards: [{ type: "heading", heading: "New section" }],
+              column_layout: expect.objectContaining({ desktop: 2 }),
+            }),
+          ]),
+        }),
+        x.dashboard.views[1],
+      ],
+    }),
+  );
 });

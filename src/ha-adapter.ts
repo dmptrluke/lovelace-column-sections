@@ -432,7 +432,7 @@ async function openNativeSection(
     "show-dialog",
     (e) => {
       e.stopPropagation();
-      if (e instanceof CustomEvent) captured.detail = e.detail;
+      captured.detail = (e as Event & { detail?: unknown }).detail;
     },
     { once: true },
   );

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { it, expect, vi } from "vitest";
+import { nativeEvent } from "./native-event";
 import {
   sectionState,
   sectionAppendFromDialog,
@@ -281,22 +282,20 @@ function registerPicker() {
       path?: NativeElement["path"];
       _createSection() {
         this.dispatchEvent(
-          new CustomEvent("show-dialog", {
-            detail: {
-              dialogTag: "hui-dialog-create-section",
-              dialogImport: () =>
-                new Promise<void>((resolve) => {
-                  finishImport = () => {
-                    if (!customElements.get("hui-dialog-create-section"))
-                      customElements.define(
-                        "hui-dialog-create-section",
-                        class extends HTMLElement {},
-                      );
-                    resolve();
-                  };
-                }),
-              dialogParams: { lovelace: this.lovelace, containerPath: this.path },
-            },
+          nativeEvent("show-dialog", {
+            dialogTag: "hui-dialog-create-section",
+            dialogImport: () =>
+              new Promise<void>((resolve) => {
+                finishImport = () => {
+                  if (!customElements.get("hui-dialog-create-section"))
+                    customElements.define(
+                      "hui-dialog-create-section",
+                      class extends HTMLElement {},
+                    );
+                  resolve();
+                };
+              }),
+            dialogParams: { lovelace: this.lovelace, containerPath: this.path },
           }),
         );
       }
