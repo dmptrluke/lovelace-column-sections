@@ -90,20 +90,12 @@ git tag "$version"
 git push origin "$version"
 ```
 
-The release workflow runs the project checks, builds the JavaScript module and creates a draft GitHub release containing `column-sections.js`.
+The release workflow runs the project checks, builds and attests `column-sections.js`, and creates a draft GitHub release.
 
 Review the release notes and publish the draft to make the version available through the Marketplace.
 
-## Supply chain
-
-GitHub Actions are pinned to upstream commit SHAs. Dependabot proposes grouped npm and Actions updates; routine npm updates have a seven-day cooldown. Review dependency changes, including the lockfile, before merging.
-
-HACS validation uses an upstream Docker action that still references a mutable container image. It runs in a separate read-only workflow and does not supply release artifacts.
-
-The release workflow builds with read-only repository permissions and attests the generated JavaScript in the publication job. To verify the build provenance of a release asset produced by this workflow, download the asset and run:
+Verify the provenance of a downloaded release asset:
 
 ```bash
 gh attestation verify column-sections.js --repo dmptrluke/lovelace-column-sections
 ```
-
-Keep immutable releases enabled in GitHub so published release assets and tags cannot be modified. Enable Dependabot alerts, security updates and private vulnerability reporting in the repository settings.
