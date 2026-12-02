@@ -16,6 +16,7 @@ const { metafile } = await build({
   logLevel: "info",
 });
 
+// Keep the production bundle dependency-free by rejecting non-source modules and external imports.
 const unexpectedInputs = Object.keys(metafile.inputs).filter((path) => !path.startsWith("src/"));
 const externalImports = Object.values(metafile.outputs).flatMap((output) =>
   output.imports.filter((entry) => entry.external).map((entry) => entry.path),
