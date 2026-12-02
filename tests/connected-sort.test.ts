@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, it, expect, vi } from "vitest";
+import { nativeEvent } from "./native-event";
 import { ConnectedSort, identify } from "../src/connected-sort";
 
 class FakeSortable extends HTMLElement {
@@ -49,7 +50,7 @@ function setup() {
   sort.sync(lists, true);
   const elements = lists.map((list) => list.parentElement as FakeSortable);
   const event = (col: number, name: string, detail?: object) =>
-    elements[col].dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
+    elements[col].dispatchEvent(nativeEvent(name, detail));
   let item: Element, placeholder: Comment;
   const start = (index = 0) => {
     item = lists[0].children[index];
@@ -371,4 +372,20 @@ it("still rejects a fallback drop with an unrelated order change", async () => {
     x.state,
     "native drop index or destination order mismatch",
   );
+});
+
+it("accepts a CustomEvent payload as well as HA's plain Event payload", async () => {
+  const x = setup();
+  x.start();
+  const item = x.lists[0].children[0];
+  x.lists[0].append(item);
+  x.elements[0].dispatchEvent(
+    new CustomEvent("item-moved", {
+      detail: { oldIndex: 0, newIndex: 1 },
+      bubbles: true,
+      composed: true,
+    }),
+  );
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 0, slot: 1 }, x.state, null);
 });

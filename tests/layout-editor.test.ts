@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, it, expect, vi } from "vitest";
+import { nativeEvent } from "./native-event";
 import { Composition } from "../src/column-sections";
 import { createDraft } from "../src/layout";
 import type { ViewConfig } from "../src/types";
@@ -317,13 +318,13 @@ it("does not reconstruct the draft board for a no-op native drag", async () => {
   const list = dialog.querySelector(".layout-list")!;
   const sort = list.parentElement!;
   const item = list.firstElementChild!;
-  sort.dispatchEvent(new CustomEvent("drag-start", { bubbles: true, composed: true }));
+  sort.dispatchEvent(nativeEvent("drag-start"));
   expect([...dialog.querySelectorAll<HTMLButtonElement>("button")].every((b) => b.disabled)).toBe(
     true,
   );
   expect(dialog.querySelector("select")?.disabled).toBe(true);
   expect(dialog.querySelector<HTMLElement>(".layout-handle")?.hidden).toBe(false);
-  sort.dispatchEvent(new CustomEvent("drag-end", { bubbles: true, composed: true }));
+  sort.dispatchEvent(nativeEvent("drag-end"));
   await flush();
   expect(list.firstElementChild).toBe(item);
   expect(list.parentElement).toBe(sort);
@@ -340,16 +341,10 @@ it("applies a native draft move only after rollback", async () => {
   const item = list.firstElementChild!,
     placeholder = document.createComment("placeholder");
   item.after(placeholder);
-  sort.dispatchEvent(new CustomEvent("drag-start", { bubbles: true, composed: true }));
+  sort.dispatchEvent(nativeEvent("drag-start"));
   list.append(item);
-  sort.dispatchEvent(
-    new CustomEvent("item-moved", {
-      detail: { oldIndex: 0, newIndex: 2 },
-      bubbles: true,
-      composed: true,
-    }),
-  );
-  sort.dispatchEvent(new CustomEvent("drag-end", { bubbles: true, composed: true }));
+  sort.dispatchEvent(nativeEvent("item-moved", { oldIndex: 0, newIndex: 2 }));
+  sort.dispatchEvent(nativeEvent("drag-end"));
   placeholder.replaceWith(item);
   await flush();
   expect(labels(dialog)).toEqual(["Beta", "Gamma", "Alpha"]);
@@ -384,16 +379,10 @@ it("keeps stale drafts locally draggable while preventing persistence", async ()
   expect((sort as HTMLElement & { disabled: boolean }).disabled).toBe(false);
   expect(dialog.querySelector<HTMLElement>(".layout-handle")?.hidden).toBe(false);
   item.after(placeholder);
-  sort.dispatchEvent(new CustomEvent("drag-start", { bubbles: true, composed: true }));
+  sort.dispatchEvent(nativeEvent("drag-start"));
   list.append(item);
-  sort.dispatchEvent(
-    new CustomEvent("item-moved", {
-      detail: { oldIndex: 0, newIndex: 2 },
-      bubbles: true,
-      composed: true,
-    }),
-  );
-  sort.dispatchEvent(new CustomEvent("drag-end", { bubbles: true, composed: true }));
+  sort.dispatchEvent(nativeEvent("item-moved", { oldIndex: 0, newIndex: 2 }));
+  sort.dispatchEvent(nativeEvent("drag-end"));
   placeholder.replaceWith(item);
   await flush();
   expect(labels(dialog)).toEqual(["Beta", "Gamma", "Alpha"]);

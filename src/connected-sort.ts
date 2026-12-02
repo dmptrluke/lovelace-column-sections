@@ -108,7 +108,7 @@ export class ConnectedSort<S extends SortState = SortState> {
         (event) => {
           if (event.composedPath()[0] !== sort) return;
           event.stopPropagation();
-          callback(event instanceof CustomEvent ? event.detail : undefined);
+          callback((event as Event & { detail?: SortDetail }).detail);
         },
         { signal: listeners.signal },
       );

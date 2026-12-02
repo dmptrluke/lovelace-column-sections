@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, it, expect, vi } from "vitest";
+import { nativeEvent } from "./native-event";
 import { Composition } from "../src/column-sections";
 import type { ViewConfig } from "../src/types";
 
@@ -71,7 +72,7 @@ function setup() {
   const item = lists[0].firstElementChild!;
   const placeholder = document.createComment("sort-placeholder");
   const event = (col: number, name: string, detail?: object) =>
-    sorts[col].dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
+    sorts[col].dispatchEvent(nativeEvent(name, detail));
   const start = () => {
     item.after(placeholder);
     Object.assign(item, { placeholder });
