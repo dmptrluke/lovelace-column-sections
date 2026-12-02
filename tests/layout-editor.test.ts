@@ -318,12 +318,19 @@ it("does not reconstruct the draft board for a no-op native drag", async () => {
   const sort = list.parentElement!;
   const item = list.firstElementChild!;
   sort.dispatchEvent(new CustomEvent("drag-start", { bubbles: true, composed: true }));
-  expect(save(dialog).disabled).toBe(true);
+  expect([...dialog.querySelectorAll<HTMLButtonElement>("button")].every((b) => b.disabled)).toBe(
+    true,
+  );
+  expect(dialog.querySelector("select")?.disabled).toBe(true);
+  expect(dialog.querySelector<HTMLElement>(".layout-handle")?.hidden).toBe(false);
   sort.dispatchEvent(new CustomEvent("drag-end", { bubbles: true, composed: true }));
   await flush();
   expect(list.firstElementChild).toBe(item);
   expect(list.parentElement).toBe(sort);
   expect(save(dialog).disabled).toBe(false);
+  expect(button(dialog, "Move Alpha down").disabled).toBe(false);
+  expect(button(dialog, "Move Alpha up").disabled).toBe(true);
+  expect(dialog.querySelector("select")?.disabled).toBe(false);
 });
 it("applies a native draft move only after rollback", async () => {
   const x = setup(),
@@ -360,4 +367,81 @@ it("allows retrying a failed native section picker import", async () => {
   await x.host.addSection(0);
   expect(listener).toHaveBeenCalledTimes(1);
   expect(x.host.notice.textContent).toBe("");
+});
+
+it("keeps stale drafts locally draggable while preventing persistence", async () => {
+  const x = setup(),
+    dialog = x.open();
+  const changed = structuredClone(x.config);
+  changed.sections[0].title = "External change";
+  x.host.setConfig(changed);
+  x.host.lovelace = { ...x.host.lovelace, config: { views: [changed, x.dashboard.views[1]] } };
+  await flush();
+  const list = dialog.querySelector(".layout-list")!,
+    sort = list.parentElement!;
+  const item = list.firstElementChild!,
+    placeholder = document.createComment("placeholder");
+  expect((sort as HTMLElement & { disabled: boolean }).disabled).toBe(false);
+  expect(dialog.querySelector<HTMLElement>(".layout-handle")?.hidden).toBe(false);
+  item.after(placeholder);
+  sort.dispatchEvent(new CustomEvent("drag-start", { bubbles: true, composed: true }));
+  list.append(item);
+  sort.dispatchEvent(
+    new CustomEvent("item-moved", {
+      detail: { oldIndex: 0, newIndex: 2 },
+      bubbles: true,
+      composed: true,
+    }),
+  );
+  sort.dispatchEvent(new CustomEvent("drag-end", { bubbles: true, composed: true }));
+  placeholder.replaceWith(item);
+  await flush();
+  expect(labels(dialog)).toEqual(["Beta", "Gamma", "Alpha"]);
+  expect(save(dialog).disabled).toBe(true);
+  expect(status(dialog)).toContain("Dashboard changed");
+  button(dialog, "Move Alpha up").click();
+  expect(labels(dialog)).toEqual(["Beta", "Alpha", "Gamma"]);
+  expect(x.saveConfig).not.toHaveBeenCalled();
+});
+it("restores column movement focus at the new column position", () => {
+  const x = setup(),
+    dialog = x.open();
+  const first = button(dialog, "Move Column 1 right");
+  first.focus();
+  first.click();
+  expect(x.host.root.activeElement).toBe(button(dialog, "Move Column 2 right"));
+  button(dialog, "Move Column 2 right").click();
+  const lists = [...dialog.querySelectorAll<HTMLElement>(".layout-list")];
+  expect(lists.map((list) => labels(list))).toEqual([[], [], ["Alpha", "Beta", "Gamma"]]);
+  expect(x.host.root.activeElement).toBe(button(dialog, "Move Column 3 left"));
+});
+it.each([false, true])(
+  "restores focus to the layout toolbar after close (save: %s)",
+  async (persist) => {
+    const x = setup(),
+      dialog = x.open();
+    await flush();
+    const toolbar = x.host.root.querySelector<HTMLButtonElement>(".layout-open")!;
+    expect(toolbar.disabled).toBe(true);
+    if (persist) {
+      button(dialog, "Move Alpha down").click();
+      save(dialog).click();
+    } else dialog.querySelector<HTMLButtonElement>(".layout-cancel")!.click();
+    await flush();
+    expect(dialog.isConnected).toBe(false);
+    expect(toolbar.disabled).toBe(false);
+    expect(x.host.root.activeElement).toBe(toolbar);
+  },
+);
+it("does not restore focus to an old toolbar after navigating away", async () => {
+  const x = setup(),
+    dialog = x.open();
+  await flush();
+  const toolbar = x.host.root.querySelector<HTMLButtonElement>(".layout-open")!;
+  const focus = vi.spyOn(toolbar, "focus");
+  x.host.path = ["views", 1];
+  x.host.setConfig(x.dashboard.views[1]);
+  await flush();
+  expect(dialog.isConnected).toBe(false);
+  expect(focus).not.toHaveBeenCalled();
 });

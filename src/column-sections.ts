@@ -399,9 +399,15 @@ export class Composition extends HTMLElement implements AdapterHost {
       target,
       this.profile(),
       this.sortGroup + "-layout",
-      () => {
-        if (this.layoutEditor === session) this.layoutEditor = null;
+      (restoreFocus) => {
+        if (this.layoutEditor !== session) return;
+        this.layoutEditor = null;
         this.schedule();
+        if (restoreFocus)
+          queueMicrotask(() => {
+            if (!this.layoutEditor && this._edit && HA.currentTarget(this, target))
+              this.toolbar?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+          });
       },
     );
     this.layoutEditor = session;

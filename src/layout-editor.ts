@@ -28,7 +28,7 @@ export class LayoutEditor {
     private readonly target: SaveContext,
     private profile: Profile,
     group: string,
-    private readonly onClose: () => void,
+    private readonly onClose: (restoreFocus: boolean) => void,
   ) {
     this.original = createDraft(target.view);
     this.draft = structuredClone(this.original);
@@ -39,20 +39,18 @@ export class LayoutEditor {
       itemSelector: ".layout-item",
       handleSelector: ".layout-handle",
       snapshot: () =>
-        this.canInteract() && this.baselineMatches()
+        this.canInteract()
           ? { profile: this.profile, lanes: this.lanes.map((lane) => lane.slice()) }
           : null,
       valid: (state) =>
         !this.disposed &&
         !this.saving &&
+        !host.saving &&
         host._edit &&
         HA.currentTarget(host, target) &&
-        this.baselineMatches() &&
         state.profile === this.profile &&
         HA.sameConfig(state.lanes, this.lanes),
-      onStart: () => {
-        this.saveButton.disabled = true;
-      },
+      onStart: () => this.refresh(),
       onEnd: (move, _state, invalid) => {
         if (this.disposed) return;
         if (invalid || (move && moveInColumns(this.lanes, move))) this.renderBoard();
@@ -71,7 +69,7 @@ export class LayoutEditor {
       event.preventDefault();
       this.requestClose();
     });
-    dialog.addEventListener("close", () => this.dispose());
+    dialog.addEventListener("close", () => this.dispose(true));
     this.count = requiredElement<HTMLSelectElement>(dialog, ".layout-count select");
     this.board = requiredElement(dialog, ".layout-board");
     this.tabs = profiles.map((profile) => {
@@ -108,17 +106,17 @@ export class LayoutEditor {
     }
   }
 
-  dispose() {
+  dispose(restoreFocus = false) {
     if (this.disposed) return;
     this.disposed = true;
     this.sort.clear();
     if (this.dialog.open) this.dialog.close();
     this.dialog.remove();
-    this.onClose();
+    this.onClose(restoreFocus);
   }
 
   private requestClose() {
-    if (!this.saving && !this.sort.active) this.dispose();
+    if (this.canInteract()) this.dispose(true);
   }
 
   private get lanes() {
@@ -128,7 +126,7 @@ export class LayoutEditor {
     return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
   }
   private canInteract() {
-    return !this.disposed && !this.saving && !this.sort.active;
+    return !this.disposed && !this.saving && !this.host.saving && !this.sort.active;
   }
   private baselineMatches() {
     return HA.sameConfig(this.host.config, this.target.view);
@@ -143,12 +141,12 @@ export class LayoutEditor {
   }
 
   private async save() {
-    if (!this.canInteract() || this.host.saving || !this.targetReady() || !this.baselineMatches()) {
+    if (!this.canInteract() || !this.targetReady() || !this.baselineMatches()) {
       this.refresh();
       return;
     }
     if (HA.sameConfig(this.draft, this.original)) {
-      this.dispose();
+      this.dispose(true);
       return;
     }
     this.saving = true;
@@ -160,7 +158,7 @@ export class LayoutEditor {
     });
     if (this.disposed) return;
     this.saving = false;
-    if (ok) this.dispose();
+    if (ok) this.dispose(true);
     else {
       requiredElement(this.dialog, ".layout-error").textContent =
         this.host.notice.textContent || "Could not save layout.";
@@ -217,10 +215,10 @@ export class LayoutEditor {
     if (moveInColumns(this.lanes, move)) this.renderBoard();
   }
 
-  private renderBoard() {
+  private renderBoard(focusGroup?: string) {
     if (this.disposed || this.sort.active) return;
     const focused = (this.dialog.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
-    const group = focused?.dataset.focusGroup;
+    const group = focused?.dataset.focusGroup && (focusGroup ?? focused.dataset.focusGroup);
     const action = focused?.dataset.action;
     const lanes = this.lanes;
     this.count.value = String(lanes.length);
@@ -237,7 +235,7 @@ export class LayoutEditor {
       name.textContent = title;
       const shift = (delta: number) => {
         [lanes[col], lanes[col + delta]] = [lanes[col + delta], lanes[col]];
-        this.renderBoard();
+        this.renderBoard("column-" + (col + delta));
       };
       const columnGroup = "column-" + col;
       header.append(
@@ -341,16 +339,10 @@ export class LayoutEditor {
       this.dispose();
       return;
     }
-    if (this.sort.active) {
-      if (!this.baselineMatches()) this.sort.invalidate();
-      return;
-    }
     const unchanged = this.baselineMatches();
-    const busy = this.saving || this.host.saving;
-    this.sort.sync(
-      [...this.board.querySelectorAll<HTMLElement>(".layout-list")],
-      !busy && unchanged,
-    );
+    const saving = this.saving || this.host.saving;
+    const busy = saving || this.sort.active;
+    this.sort.sync([...this.board.querySelectorAll<HTMLElement>(".layout-list")], !saving);
     const sortable = HA.available(this.host, "ha-sortable");
     requiredElement(this.dialog, ".layout-status").textContent = this.saving
       ? "Saving layout…"
@@ -368,6 +360,6 @@ export class LayoutEditor {
       button.disabled = busy || button.dataset.unavailable === "true";
     this.count.disabled = busy || limits[this.profile] === 1;
     for (const handle of this.board.querySelectorAll<HTMLElement>(".layout-handle"))
-      handle.hidden = busy || !sortable || !unchanged;
+      handle.hidden = saving || !sortable;
   }
 }
