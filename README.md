@@ -70,13 +70,13 @@ Open **Column layout** in dashboard edit mode to arrange sections and configure 
 
 You can also move sections directly on the dashboard to edit the active profile. Cards, badges and sections are edited using Home Assistant's native controls.
 
-Visual layout editing requires a writable dashboard configuration. For YAML-managed dashboards, configure the layout directly in YAML.
-
 ![Dashboard editing](screenshots/edit-mode.webp)
 
 ## Configuration
 
 Column placement and ordering are managed through the layout editor, but can also be configured directly in YAML.
+
+Each regular section occupies a single column, regardless of its native section width setting.
 
 ```yaml
 max_columns: 3
@@ -112,7 +112,7 @@ sections:
 - `column_layout.section_gap` sets the vertical spacing between sections in pixels (default: 24).
 - Column numbers start at 1, and order values start at 0.
 - Sections without explicit placement are distributed across columns according to their position in the configuration.
-- Set `column_layout.region` to `footer` to place a section below the columns, spanning the full width of the view. Regular sections occupy a single column; the native section width setting does not change their placement.
+- Set `column_layout.region` to `footer` to place a section below the columns, spanning the full width of the view.
 
 ## Compatibility
 
