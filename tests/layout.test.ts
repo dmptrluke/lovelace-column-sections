@@ -1,84 +1,153 @@
 import { describe, it, expect } from "vitest";
-import { getPlan, ordered, moveSection, validatedSlot, breakpoint } from "../src/layout";
-const check = (value: unknown, message: string) => expect(Boolean(value), message).toBe(true);
+import {
+  activeProfile,
+  profileCount,
+  resolveLayout,
+  moveSection,
+  moveInColumns,
+  validatedSlot,
+} from "../src/layout";
 import { sample } from "./fixtures";
-import type { SectionConfig, Profile } from "../src/types";
-const example = sample();
-const lane = (s: SectionConfig[], count: number, col: number) =>
-  ordered(s, count)
-    .filter((p) => !p.footer && p.col === col)
-    .map((p) => p.i)
-    .join();
-describe("placement and moves", () => {
-  it("responsive placement", () => {
-    check(
-      getPlan(example, 3)
-        .map((x) => x.col)
-        .join() === "0,0,1,2,1",
-      "desktop",
-    );
-    check(
-      getPlan(example, 2)
-        .slice(0, 4)
-        .map((x) => x.col)
-        .join() === "0,0,1,1",
+import type { ViewConfig } from "../src/types";
+
+const view = (): ViewConfig => ({ sections: sample() });
+describe("resolved layouts", () => {
+  it.each([
+    ["desktop", [[0, 1], [2], [3]]],
+    [
       "tablet",
-    );
-    check(
-      getPlan(example, 1).every((x) => x.col === 0),
-      "mobile",
-    );
+      [
+        [0, 1],
+        [2, 3],
+      ],
+    ],
+    ["mobile", [[0, 1, 2, 3]]],
+  ] as const)("resolves %s independently", (profile, columns) => {
+    expect(resolveLayout(view(), profile)).toEqual({ columns, footer: [4] });
   });
-  it("preserves order and footers across moves", () => {
-    const t = sample();
-    check(moveSection(t, 0, 0, 1, 3) && lane(t, 3, 0) === "1,0", "reorder down");
-    check(lane(t, 2, 0) === "0,1" && lane(t, 1, 0) === "0,1,2,3", "other breakpoints unchanged");
-    check(moveSection(t, 0, 1, 1, 3) && lane(t, 3, 1) === "2,0", "cross-column append");
-    check(moveSection(t, 2, 0, 0, 3) && lane(t, 3, 0) === "2,1", "cross-column prepend");
-    check(!moveSection(t, 4, 0, 0, 3), "footer protected");
-    check(!moveSection(t, 2, 0, 0, 3), "no-op drop");
-    check(moveSection(t, 3, 1, 0, 3) && lane(t, 3, 2) === "", "empty column");
-    check(moveSection(t, 1, 2, 0, 3) && lane(t, 3, 2) === "1", "drop into empty column");
-    check(moveSection(t, 3, 1, 99, 3) && lane(t, 3, 1) === "0,3", "clamp end slot");
+
+  it("uses section position for missing or out-of-range columns and stable order for ties", () => {
+    const config: ViewConfig = {
+      sections: [
+        { column_layout: { desktop: 3, desktop_order: 2 } },
+        { column_layout: { desktop: 99, desktop_order: 0 } },
+        { column_layout: { desktop: 3, desktop_order: 2 } },
+        { column_layout: { desktop_order: -1 } },
+      ],
+    };
+    expect(resolveLayout(config, "desktop")).toEqual({ columns: [[3], [1], [0, 2]], footer: [] });
   });
-  it("validates native drop order", () => {
-    function sortableDestination(
-      sections: SectionConfig[],
-      count: number,
-      from: number,
-      col: number,
-      domOrder: number[],
-      profile: Profile = breakpoint(count),
-    ) {
-      const expected = ordered(sections, count, profile)
-        .filter((p) => !p.footer && p.col === col && p.i !== from)
-        .map((p) => p.i);
-      const slot = validatedSlot(domOrder, expected, from);
-      if (slot === null || !sections[from] || sections[from].column_layout?.region === "footer")
-        return null;
-      return { col, slot };
+
+  it("keeps footer ordering independent of column assignment", () => {
+    const config: ViewConfig = {
+      sections: [
+        { column_layout: { region: "footer", desktop_order: 3 } },
+        {},
+        { column_layout: { region: "footer", desktop_order: 0 } },
+        {},
+      ],
+    };
+    expect(resolveLayout(config, "desktop")).toEqual({ columns: [[3], [1], []], footer: [2, 0] });
+  });
+
+  it("resolves an empty view with the configured column count", () => {
+    expect(resolveLayout({ sections: [] }, "desktop")).toEqual({
+      columns: [[], [], []],
+      footer: [],
+    });
+  });
+
+  it("distinguishes responsive profiles from column count", () => {
+    const config = view();
+    config.column_layout = { profiles: { desktop: { columns: 2 }, tablet: { columns: 1 } } };
+    expect(profileCount(config, "desktop")).toBe(2);
+    expect(profileCount(config, "tablet")).toBe(1);
+    expect(activeProfile(config, 3)).toBe("desktop");
+    expect(activeProfile(config, 2)).toBe("tablet");
+    expect(activeProfile(config, 1)).toBe("mobile");
+    expect(resolveLayout(config, "desktop").columns).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+  });
+
+  it("falls back to tablet when four desktop columns cannot fit", () => {
+    const config = view();
+    config.column_layout = { profiles: { desktop: { columns: 4 } } };
+    expect(activeProfile(config, 3)).toBe("tablet");
+    expect(activeProfile(config, 4)).toBe("desktop");
+  });
+});
+
+describe("section moves", () => {
+  it("moves within and between columns without changing other profiles", () => {
+    const config = view();
+    const before = structuredClone(config);
+    const move = (from: number, col: number, slot: number) =>
+      moveSection(config, "desktop", { from, col, slot });
+    expect(move(0, 0, 1)).toBe(true);
+    expect(resolveLayout(config, "desktop").columns).toEqual([[1, 0], [2], [3]]);
+    expect(move(0, 1, 1)).toBe(true);
+    expect(resolveLayout(config, "desktop").columns).toEqual([[1], [2, 0], [3]]);
+    expect(move(2, 0, 0)).toBe(true);
+    expect(resolveLayout(config, "desktop").columns).toEqual([[2, 1], [0], [3]]);
+    expect(move(3, 1, 0)).toBe(true);
+    expect(resolveLayout(config, "desktop").columns).toEqual([[2, 1], [3, 0], []]);
+    expect(move(1, 2, 0)).toBe(true);
+    expect(move(3, 1, 99)).toBe(true);
+    expect(resolveLayout(config, "desktop").columns).toEqual([[2], [0, 3], [1]]);
+    for (const profile of ["tablet", "mobile"] as const) {
+      expect(resolveLayout(config, profile)).toEqual(resolveLayout(before, profile));
     }
-    const u = sample();
-    check(
-      JSON.stringify(sortableDestination(u, 3, 0, 0, [1, 0])) === '{"col":0,"slot":1}',
-      "native same-column drop",
-    );
-    check(
-      JSON.stringify(sortableDestination(u, 3, 0, 1, [0, 2])) === '{"col":1,"slot":0}',
-      "native cross-column prepend",
-    );
-    check(
-      JSON.stringify(sortableDestination(u, 3, 0, 1, [2, 0])) === '{"col":1,"slot":1}',
-      "native cross-column append",
-    );
-    check(sortableDestination(u, 3, 0, 1, [0, 0, 2]) === null, "reject duplicate item");
-    check(sortableDestination(u, 3, 0, 1, [0]) === null, "reject stale destination");
-    check(sortableDestination(u, 3, 4, 1, [2, 4]) === null, "reject footer");
-    check(
-      moveSection(u, 3, 1, 1, 3) &&
-        JSON.stringify(sortableDestination(u, 3, 0, 2, [0])) === '{"col":2,"slot":0}',
-      "native empty-column drop",
-    );
-    check(sortableDestination(u, 3, 0, 1, [3, 2, 0]) === null, "reject unrelated reorder");
+    expect(config.sections[4]).toEqual(before.sections[4]);
+  });
+
+  it.each([
+    { from: 4, col: 0, slot: 0 },
+    { from: 0, col: 0, slot: 0 },
+    { from: 0, col: -1, slot: 0 },
+    { from: 0, col: 3, slot: 0 },
+    { from: 0, col: 1, slot: 0.5 },
+    { from: 99, col: 1, slot: 0 },
+  ])("rejects a no-op or invalid move without mutating config: %j", (move) => {
+    const config = view();
+    const before = structuredClone(config);
+    expect(moveSection(config, "desktop", move)).toBe(false);
+    expect(config).toEqual(before);
+  });
+
+  it("moves only the requested profile when desktop has two columns", () => {
+    const config = view();
+    config.column_layout = { profiles: { desktop: { columns: 2 } } };
+    const tablet = resolveLayout(config, "tablet");
+    expect(moveSection(config, "desktop", { from: 3, col: 0, slot: 1 })).toBe(true);
+    expect(resolveLayout(config, "desktop").columns).toEqual([[0, 3, 1], [2]]);
+    expect(resolveLayout(config, "tablet")).toEqual(tablet);
+  });
+
+  it("interprets destination slots after removal and clamps them", () => {
+    const columns = [[0, 1, 2], []];
+    expect(moveInColumns(columns, { from: 2, col: 0, slot: 99 })).toBe(false);
+    expect(moveInColumns(columns, { from: 0, col: 0, slot: 99 })).toBe(true);
+    expect(columns).toEqual([[1, 2, 0], []]);
+    expect(moveInColumns(columns, { from: 0, col: 0, slot: -1 })).toBe(true);
+    expect(columns).toEqual([[0, 1, 2], []]);
+    expect(moveInColumns(columns, { from: 1, col: 1, slot: 99 })).toBe(true);
+    expect(columns).toEqual([[0, 2], [1]]);
+  });
+});
+
+describe("native drop order", () => {
+  it.each([
+    { order: [1, 0], expected: [1], slot: 1 },
+    { order: [0, 2], expected: [2], slot: 0 },
+    { order: [2, 0], expected: [2], slot: 1 },
+    { order: [0], expected: [], slot: 0 },
+    { order: [0, 0, 2], expected: [2], slot: null },
+    { order: [0], expected: [2], slot: null },
+    { order: [3, 2, 0], expected: [2, 3], slot: null },
+    { order: [2], expected: [2], slot: null },
+  ])("validates $order against $expected", ({ order, expected, slot }) => {
+    expect(validatedSlot(order, expected, 0)).toBe(slot);
   });
 });

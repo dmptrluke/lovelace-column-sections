@@ -1,5 +1,5 @@
 import * as HA from "./ha-adapter";
-import { createDraft, changeColumnCount, applyDraft, draftMove, removeColumn } from "./layout";
+import { createDraft, changeColumnCount, applyDraft, moveInColumns, removeColumn } from "./layout";
 import { profiles, limits } from "./types";
 import type { Composition } from "./column-sections";
 import { requiredElement, iconElement } from "./dom";
@@ -52,6 +52,7 @@ export function openLayout(this: Composition) {
       return;
     this.layoutDraft[this.layoutProfile] = changeColumnCount(
       this.layoutDraft[this.layoutProfile],
+      this.layoutProfile,
       Number(count.value),
     );
     this.renderLayout();
@@ -121,7 +122,10 @@ export function layoutButton(
   return b;
 }
 export function layoutMove(this: Composition, index: number, col: number, slot: number) {
-  if (this.layoutDraft && draftMove(this.layoutDraft[this.layoutProfile], index, col, slot))
+  if (
+    this.layoutDraft &&
+    moveInColumns(this.layoutDraft[this.layoutProfile], { from: index, col, slot })
+  )
     this.renderLayout();
 }
 export function layoutLabel(this: Composition, index: number) {

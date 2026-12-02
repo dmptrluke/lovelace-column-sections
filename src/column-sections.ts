@@ -2,7 +2,7 @@ import * as HA from "./ha-adapter";
 import * as editor from "./layout-editor";
 import { ConnectedSort } from "./connected-sort";
 import type { Sortable, SortState } from "./connected-sort";
-import type { Draft, Profile, ViewConfig, ViewChange } from "./types";
+import type { Draft, Profile, ResolvedLayout, ViewConfig, ViewChange } from "./types";
 import type {
   AdapterHost,
   ConfigPath,
@@ -15,10 +15,10 @@ import { requiredElement, iconElement, errorMessage } from "./dom";
 import {
   activeProfile,
   profileCount,
-  ordered,
+  resolveLayout,
   appendPlacedSection,
   moveSection,
-  draftMove,
+  moveInColumns,
   sectionIndex,
 } from "./layout";
 import { viewTemplate } from "./styles";
@@ -86,18 +86,13 @@ export class Composition extends HTMLElement implements AdapterHost {
       snapshot: () => {
         if (!this.config || !this._edit || this.saving || HA.sectionState(this).state !== "ready")
           return null;
-        const count = this.count(),
-          profile = this.profile(),
-          sections = this.config.sections;
+        const profile = this.profile();
+        const { columns } = resolveLayout(this.config, profile);
         return {
-          count,
+          count: columns.length,
           profile,
-          snapshot: JSON.stringify(sections),
-          lanes: Array.from({ length: count }, (_, col) =>
-            ordered(sections, count, profile)
-              .filter((p) => !p.footer && p.col === col)
-              .map((p) => p.i),
-          ),
+          snapshot: JSON.stringify(this.config.sections),
+          lanes: columns,
         };
       },
       readItem: (n) =>
@@ -145,8 +140,7 @@ export class Composition extends HTMLElement implements AdapterHost {
         JSON.stringify(s.lanes) === JSON.stringify(this.layoutDraft[s.profile]),
       onEnd: (move, state) => {
         if (!this.layoutDraft) return;
-        if (move && state)
-          draftMove(this.layoutDraft[state.profile], move.from, move.col, move.slot);
+        if (move && state) moveInColumns(this.layoutDraft[state.profile], move);
         this.renderLayout();
       },
     });
@@ -352,29 +346,30 @@ export class Composition extends HTMLElement implements AdapterHost {
     col: number,
     slot: number,
     count: number,
-    snapshot?: string,
+    snapshot = JSON.stringify(this.config.sections),
     profile = this.profile(),
   ) {
     return this.save((v) => {
-      if (snapshot && JSON.stringify(v.sections) !== snapshot)
-        throw Error("Sections changed during drag");
-      return moveSection(v.sections, index, col, slot, count, profile);
+      if (JSON.stringify(v.sections) !== snapshot || profileCount(v, profile) !== count)
+        throw Error("Layout changed during move");
+      return moveSection(v, profile, { from: index, col, slot });
     });
   }
   moveColumn(index: number, col: number, count: number) {
-    const slot = ordered(this.config.sections, count, this.profile()).filter(
-      (p) => !p.footer && p.col === col && p.i !== index,
-    ).length;
-    return this.move(index, col, slot, count);
+    const profile = this.profile();
+    const { columns } = resolveLayout(this.config, profile);
+    if (columns.length !== count || !columns[col]) return Promise.resolve(false);
+    return this.move(index, col, columns[col].length, count, undefined, profile);
   }
   step(w: SectionWrapper, delta: number) {
-    const count = this.count(),
-      lane = ordered(this.config.sections, count, this.profile())
-        .filter((p) => !p.footer && p.col === w.col)
-        .map((p) => p.i);
+    if (w.footer) return;
+    const profile = this.profile();
+    const { columns } = resolveLayout(this.config, profile);
+    const lane = columns[w.col];
+    if (!lane) return;
     const i = lane.indexOf(w.index);
     if (i >= 0 && i + delta >= 0 && i + delta < lane.length)
-      this.move(w.index, w.col, i + delta, count);
+      this.move(w.index, w.col, i + delta, columns.length, undefined, profile);
   }
   makeColumn(index: number): ColumnElement {
     const lane = document.createElement("div");
@@ -581,7 +576,8 @@ export class Composition extends HTMLElement implements AdapterHost {
   refreshCompatibility() {
     return editor.refreshCompatibility.call(this);
   }
-  placeSections(count: number, profile: Profile) {
+  placeSections({ columns, footer }: ResolvedLayout) {
+    const count = columns.length;
     const live = new Set(this._sections);
     for (const [s, w] of this._wrappers)
       if (!live.has(s)) {
@@ -594,22 +590,24 @@ export class Composition extends HTMLElement implements AdapterHost {
       this._cols.push(col);
       this.grid.append(col.lane);
     }
-    const positions = Array(count).fill(0);
-    let foot = 0;
-    for (const p of ordered(this.config.sections || [], count, profile)) {
-      const section = this._sections[p.i];
-      if (!(section instanceof HTMLElement)) continue;
-      let w = this._wrappers.get(section);
-      if (!w) {
-        w = this.makeSection(section);
-        this._wrappers.set(section, w);
+    const placeLane = (indices: number[], parent: HTMLElement, col: number) => {
+      let position = 0;
+      for (const index of indices) {
+        const section = this._sections[index];
+        if (!(section instanceof HTMLElement)) continue;
+        let wrapper = this._wrappers.get(section);
+        if (!wrapper) {
+          wrapper = this.makeSection(section);
+          this._wrappers.set(section, wrapper);
+        }
+        wrapper.index = index;
+        wrapper.col = col;
+        wrapper.footer = col === -1;
+        this.place(parent, wrapper.node, position++);
       }
-      w.index = p.i;
-      w.col = p.col;
-      w.footer = !!p.footer;
-      if (p.footer) this.place(this.footer, w.node, foot++);
-      else this.place(this._cols[p.col], w.node, positions[p.col]++);
-    }
+    };
+    columns.forEach((indices, col) => placeLane(indices, this._cols[col], col));
+    placeLane(footer, this.footer, -1);
     while (this._cols.length > count) {
       const col = this._cols.pop()!;
       this.unwrapColumn(col);
@@ -641,15 +639,15 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.refreshCompatibility();
   }
   renderView() {
-    const profile = this.profile(),
-      count = profileCount(this.config, profile);
+    const layout = resolveLayout(this.config, this.profile());
+    const count = layout.columns.length;
     this.toggleAttribute("editing", this._edit);
     this.page.style.setProperty("--count", String(count));
     this.page.style.setProperty(
       "--section-gap",
       (this.config.column_layout?.section_gap ?? 24) + "px",
     );
-    this.placeSections(count, profile);
+    this.placeSections(layout);
     this.headerFooter();
     const status = HA.sectionState(this);
     this.updateEditor(count, status.state === "ready" && HA.canSave(this));

@@ -38,7 +38,7 @@ sections:
         heading: Kitchen
 ```
 
-Open **Column layout** in dashboard edit mode to set the column count, move sections and arrange each responsive profile. Section placement uses one-based column numbers; sections with `column_layout.region: footer` span the view below the columns. Each regular section occupies a single column.
+Open **Column layout** in dashboard edit mode to set the column count, move sections and arrange each responsive profile. Section placement uses one-based column numbers and optional zero-based `desktop_order`, `tablet_order` and `mobile_order` values. Sections without valid column assignments are distributed by their position in the configuration. Sections with `column_layout.region: footer` span the view below the columns, independently of their position in the section list. Each regular section occupies a single column.
 
 ## Development
 

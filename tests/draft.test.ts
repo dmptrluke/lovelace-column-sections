@@ -3,126 +3,190 @@ import {
   createDraft,
   changeColumnCount,
   removeColumn,
-  draftMove,
+  moveInColumns,
   validateDraft,
   applyDraft,
-  profileCount,
-  activeProfile,
-  moveSection,
+  resolveLayout,
   appendPlacedSection,
 } from "../src/layout";
-const check = (value: unknown, message: string) => expect(Boolean(value), message).toBe(true);
+import { profiles } from "../src/types";
+import type { Draft, ViewConfig } from "../src/types";
 import { sample } from "./fixtures";
-import type { ViewConfig } from "../src/types";
+
+const view = (): ViewConfig => ({ max_columns: 3, sections: sample(), column_layout: {} });
+
 describe("draft layout", () => {
-  it("edits responsive profiles without losing sections", () => {
-    const draftConfig: ViewConfig = { max_columns: 3, sections: sample(), column_layout: {} };
-    const draft = createDraft(draftConfig);
-    check(JSON.stringify(draft.desktop) === "[[0,1],[2],[3]]", "existing desktop preserved");
-    check(JSON.stringify(draft.tablet) === "[[0,1],[2,3]]", "existing tablet preserved");
-    check(JSON.stringify(draft.mobile) === "[[0,1,2,3]]", "existing mobile preserved");
-    check(
-      JSON.stringify(changeColumnCount(draft.desktop, 1)) === "[[0,1,2,3]]",
-      "shrink without data loss",
-    );
-    check(
-      JSON.stringify(changeColumnCount(draft.desktop, 4)) === "[[0,1],[2],[3],[]]",
-      "expand empty column",
-    );
-    check(
-      JSON.stringify(removeColumn(draft.desktop, 0)) === "[[0,1,2],[3]]",
-      "remove first column",
-    );
-    check(
-      JSON.stringify(removeColumn(draft.desktop, 1)) === "[[0,1,2],[3]]",
-      "remove middle column",
-    );
-    draft.desktop = changeColumnCount(draft.desktop, 2);
-    check(
-      draftMove(draft.desktop, 1, 1, 1) && JSON.stringify(draft.desktop) === "[[0],[2,1,3]]",
-      "draft move",
-    );
-    check(validateDraft(draftConfig.sections, draft), "valid arrangement");
-    check(
-      !validateDraft(draftConfig.sections, { ...draft, mobile: [[0, 0, 2, 3]] }),
-      "duplicate rejected",
-    );
-    check(
-      !validateDraft(draftConfig.sections, { ...draft, mobile: [[0, 1, 2, 3, 4]] }),
-      "footer rejected",
-    );
-    check(
-      applyDraft(draftConfig, draft) && profileCount(draftConfig, "desktop") === 2,
-      "save column count",
-    );
-    check(JSON.stringify(createDraft(draftConfig)) === JSON.stringify(draft), "round trip");
-    check(
-      activeProfile(draftConfig, 3) === "desktop" && activeProfile(draftConfig, 2) === "tablet",
-      "profile independent of count",
-    );
-    check(
-      moveSection(draftConfig.sections, 3, 0, 1, 2, "desktop") &&
-        JSON.stringify(createDraft(draftConfig).tablet) === "[[0,1],[2,3]]",
-      "two-column desktop move preserves tablet",
-    );
-    check(
-      activeProfile(
-        { ...draftConfig, column_layout: { profiles: { desktop: { columns: 4 } } } },
-        3,
-      ) === "tablet",
-      "four columns fall back when too narrow",
-    );
-    check(draftConfig.sections[4].column_layout?.region === "footer", "footer unchanged");
+  it("resolves all profiles", () => {
+    expect(createDraft(view())).toEqual({
+      desktop: [[0, 1], [2], [3]],
+      tablet: [
+        [0, 1],
+        [2, 3],
+      ],
+      mobile: [[0, 1, 2, 3]],
+    });
   });
-  it("adds sections while protecting footer placement", () => {
-    const addConfig: ViewConfig = { max_columns: 3, sections: sample(), column_layout: {} };
+
+  it("shrinks and expands without losing or reordering sections", () => {
+    const original = [[0, 1], [2], [3]];
+    expect(changeColumnCount(original, "desktop", 1)).toEqual([[0, 1, 2, 3]]);
+    expect(changeColumnCount(original, "desktop", 2)).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+    expect(changeColumnCount(original, "desktop", 4)).toEqual([[0, 1], [2], [3], []]);
+    expect(original).toEqual([[0, 1], [2], [3]]);
+  });
+
+  it.each([
+    [0, [[0, 1, 2], [3]]],
+    [1, [[0, 1, 2], [3]]],
+    [
+      2,
+      [
+        [0, 1],
+        [2, 3],
+      ],
+    ],
+  ] as const)("removes column %i while preserving reading order", (index, expected) => {
+    expect(removeColumn([[0, 1], [2], [3]], index)).toEqual(expected);
+  });
+
+  it("enforces profile-specific count limits", () => {
+    const lanes = [[0, 1], [2]];
+    for (const count of [0, -1, NaN, Infinity, 1.5, 5])
+      expect(changeColumnCount(lanes, "desktop", count)).toBe(lanes);
+    expect(changeColumnCount(lanes, "tablet", 3)).toBe(lanes);
+    expect(changeColumnCount([[0]], "mobile", 2)).toEqual([[0]]);
+    expect(removeColumn(lanes, 0.5)).toBe(lanes);
+    expect(removeColumn([[0]], 0)).toEqual([[0]]);
+  });
+
+  it.each([
+    { mobile: [[0, 0, 2, 3]] },
+    { mobile: [[0, 1, 2, 3, 4]] },
+    { mobile: [[0, 1, 2]] },
+    { mobile: [[0, 1, 2, 99]] },
+    { mobile: [[0, 1, 2, 3], []] },
+    { mobile: [] },
+  ])("rejects invalid profile arrangements: $mobile", ({ mobile }) => {
+    const config = view();
+    const draft: Draft = { ...createDraft(config), mobile };
+    const before = structuredClone(config);
+    expect(validateDraft(config.sections, draft)).toBe(false);
+    expect(() => applyDraft(config, draft)).toThrow("Invalid column arrangement");
+    expect(config).toEqual(before);
+  });
+
+  it("round-trips independent arrangements and retains additional configuration", () => {
+    const config = view();
+    config.column_layout = {
+      section_gap: 18,
+      custom: "view",
+      profiles: { desktop: { custom: "profile" } },
+    };
+    config.sections[0].column_layout!.custom = "section";
+    const footer = structuredClone(config.sections[4]);
+    const draft = createDraft(config);
+    draft.desktop = changeColumnCount(draft.desktop, "desktop", 2);
+    expect(moveInColumns(draft.desktop, { from: 1, col: 1, slot: 1 })).toBe(true);
+    expect(draft.desktop).toEqual([[0], [2, 1, 3]]);
+    expect(validateDraft(config.sections, draft)).toBe(true);
+    expect(applyDraft(config, draft)).toBe(true);
+    expect(createDraft(config)).toEqual(draft);
+    expect(config.column_layout).toMatchObject({
+      section_gap: 18,
+      custom: "view",
+      profiles: { desktop: { columns: 2, custom: "profile" } },
+    });
+    expect(config.sections[0].column_layout?.custom).toBe("section");
+    expect(config.sections[4]).toEqual(footer);
+  });
+
+  it("accepts an empty arrangement for a footer-only view", () => {
+    const config: ViewConfig = { sections: [{ column_layout: { region: "footer" } }] };
+    expect(validateDraft(config.sections, createDraft(config))).toBe(true);
+  });
+});
+
+describe("adding sections", () => {
+  it("appends a section in the selected column and in the first column of other profiles", () => {
+    const config = view();
     const added = {
       type: "grid",
       cards: [{ type: "heading", heading: "Test" }],
       column_layout: { desktop: 1, region: "footer", custom: "keep" },
     };
-    check(appendPlacedSection(addConfig, added, "desktop", 1), "append native section");
-    check(
-      addConfig.sections[4].cards?.[0].heading === "Test" &&
-        addConfig.sections[4].column_layout?.desktop === 2 &&
-        addConfig.sections[4].column_layout?.desktop_order === 1,
-      "new section destination",
-    );
-    check(
-      addConfig.sections[4].column_layout?.mobile_order === 4 &&
-        addConfig.sections[4].column_layout?.tablet_order === 2,
-      "append in other profiles",
-    );
-    check(
-      !addConfig.sections[4].column_layout?.region &&
-        addConfig.sections[4].column_layout?.custom === "keep" &&
-        addConfig.sections[5].column_layout?.region === "footer",
-      "paste placement and footer protection",
-    );
-    check(added.column_layout.region === "footer", "source untouched");
-    check(
+    const original = structuredClone(added);
+    expect(appendPlacedSection(config, added, "desktop", 1)).toBe(true);
+    expect(config.sections[5]).toMatchObject({
+      cards: [{ heading: "Test" }],
+      column_layout: {
+        desktop: 2,
+        desktop_order: 1,
+        tablet: 1,
+        tablet_order: 2,
+        mobile: 1,
+        mobile_order: 4,
+        custom: "keep",
+      },
+    });
+    expect(config.sections[5].column_layout).not.toHaveProperty("region");
+    expect(resolveLayout(config, "desktop")).toEqual({
+      columns: [[0, 1], [2, 5], [3]],
+      footer: [4],
+    });
+    expect(added).toEqual(original);
+    expect(
       appendPlacedSection(
-        addConfig,
+        config,
         { strategy: { type: "entities", entities: ["sensor.test"] } },
         "tablet",
         1,
-      ) && JSON.stringify(addConfig.sections[5].strategy?.entities) === '["sensor.test"]',
-      "strategy preserved",
-    );
-    let invalidAdd = false;
-    try {
-      appendPlacedSection(addConfig, { type: "grid", column_span: 2, cards: [] }, "desktop", 0);
-    } catch {
-      invalidAdd = true;
-    }
-    check(invalidAdd && addConfig.sections.length === 7, "reject unsupported span");
+      ),
+    ).toBe(true);
+    expect(config.sections[6].strategy).toEqual({ type: "entities", entities: ["sensor.test"] });
   });
-});
 
-it("ignores invalid column operations", () => {
-  const lanes = [[0, 1], [2]];
-  for (const count of [0, -1, NaN, Infinity, 1.5, 5]) {
-    expect(changeColumnCount(lanes, count)).toEqual(lanes);
-  }
-  expect(removeColumn(lanes, 0.5)).toEqual(lanes);
+  it("preserves implicit and explicit assignments with interleaved footers", () => {
+    const config: ViewConfig = {
+      sections: [
+        { title: "A", cards: [] },
+        { title: "Footer A", column_layout: { region: "footer" } },
+        { title: "B", cards: [] },
+        { title: "C", cards: [], column_layout: { tablet: 2, desktop_order: -2 } },
+        { title: "Footer B", column_layout: { region: "footer", desktop_order: 0 } },
+        { title: "D", cards: [] },
+      ],
+    };
+    const before = structuredClone(config);
+    const layouts = Object.fromEntries(
+      profiles.map((profile) => [profile, resolveLayout(config, profile)]),
+    );
+    expect(appendPlacedSection(config, { cards: [], title: "New" }, "desktop", 2)).toBe(true);
+    for (const profile of profiles) {
+      const expected = layouts[profile];
+      expected.columns[profile === "desktop" ? 2 : 0].push(6);
+      expect(resolveLayout(config, profile)).toEqual(expected);
+    }
+    expect(config.sections.slice(0, 6).map((section) => section.title)).toEqual(
+      before.sections.map((section) => section.title),
+    );
+    expect(config.sections[1]).toEqual(before.sections[1]);
+    expect(config.sections[4]).toEqual(before.sections[4]);
+    expect(config.sections[3].column_layout?.desktop).toBeUndefined();
+    expect(config.sections[3].column_layout?.desktop_order).toBe(-2);
+    expect(config.sections[3].column_layout?.tablet).toBe(2);
+  });
+
+  it("rejects unsupported spans and invalid destinations without modifying config", () => {
+    const config = view();
+    const before = structuredClone(config);
+    expect(() =>
+      appendPlacedSection(config, { type: "grid", column_span: 2, cards: [] }, "desktop", 0),
+    ).toThrow(/spanning/);
+    expect(() => appendPlacedSection(config, { cards: [] }, "tablet", 2)).toThrow(/Destination/);
+    expect(() => appendPlacedSection(config, {}, "desktop", 0)).toThrow(/Invalid new section/);
+    expect(config).toEqual(before);
+  });
 });

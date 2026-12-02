@@ -46,13 +46,11 @@ export interface ViewConfig {
   [key: string]: unknown;
 }
 
-export interface Placement {
-  i: number;
-  col: number;
-  footer: boolean;
-}
-
 export type Lanes = number[][];
+export interface ResolvedLayout {
+  columns: Lanes;
+  footer: number[];
+}
 export type Draft = Record<Profile, Lanes>;
 export interface SectionMove {
   from: number;
