@@ -9,6 +9,8 @@ npm ci
 npm run build
 ```
 
+The production bundle must not include third-party dependencies.
+
 The compiled JavaScript module is written to `dist/column-sections.js`. Register it as a dashboard resource in your Home Assistant installation.
 
 ## Testing
