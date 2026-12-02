@@ -70,6 +70,8 @@ Verify the following against a running Home Assistant installation:
 - Dragging sections on desktop and mobile.
 - Editing and saving each responsive profile.
 - Cancelling layout changes and interrupted drags.
+- Reordering dashboard views, including moving a Column Sections view across multiple tabs, then editing and saving its layout at the new position.
+- Undoing and redoing dashboard view reordering.
 - Configuration persistence across page reloads.
 
 ## Releases

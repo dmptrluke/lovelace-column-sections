@@ -154,6 +154,73 @@ it("rejects stale pathless views and missing configuration paths", () => {
   host.config = { sections: [{ title: "stale" }] };
   expect(getSaveContext(host)).toBeUndefined();
 });
+it("rejects a stale dashboard path after views are reordered", async () => {
+  const host = adapter();
+  document.body.append(host);
+  try {
+    host._lovelace!.config = {
+      views: [{ title: "Other", sections: [] }, { title: "Middle" }, host.config],
+    };
+    expect(getSaveContext(host)).toBeUndefined();
+    expect(await updateView(host, () => true)).toBe(false);
+    expect(host._lovelace?.saveConfig).not.toHaveBeenCalled();
+  } finally {
+    host.remove();
+  }
+});
+it("saves only the relocated view once its section paths are updated", async () => {
+  const host = adapter();
+  document.body.append(host);
+  try {
+    const original = host.config!;
+    const other = { title: "Other", sections: [] };
+    const middle = { title: "Middle" };
+    host._lovelace!.config = { views: [other, middle, original] };
+    host._path = ["views", 2];
+    expect(sectionState(host).ready).toBe(false);
+    expect(await updateView(host, () => true)).toBe(false);
+    expect(host._lovelace?.saveConfig).not.toHaveBeenCalled();
+
+    Object.assign(host._sections[0] as HTMLElement, { path: ["views", 2, "sections", 0] });
+    expect(sectionState(host).ready).toBe(true);
+    expect(
+      await updateView(host, (view) => {
+        view.title = "Relocated";
+      }),
+    ).toBe(true);
+    expect(host._lovelace?.saveConfig).toHaveBeenCalledTimes(1);
+    expect(host._lovelace?.saveConfig).toHaveBeenCalledWith({
+      views: [other, middle, { ...original, title: "Relocated" }],
+    });
+    expect(original.title).toBeUndefined();
+  } finally {
+    host.remove();
+  }
+});
+it("rejects a native section picker opened before the target view was reordered", async () => {
+  const host = adapter();
+  document.body.append(host);
+  try {
+    const bridge = createSectionLovelace(host, "desktop", 0);
+    const proposed = structuredClone(bridge.config!) as { views: { sections: unknown[] }[] };
+    proposed.views[0].sections.push({ cards: [] });
+    const target = captureSaveContext(host)!;
+    host._lovelace!.config = {
+      views: [{ title: "Other", sections: [] }, { title: "Middle" }, host.config],
+    };
+    host._path = ["views", 2];
+    Object.assign(host._sections[0] as HTMLElement, { path: ["views", 2, "sections", 0] });
+    expect(getSaveContext(host)).toBeDefined();
+    expect(currentTarget(host, target)).toBe(false);
+    await bridge.saveConfig!(proposed);
+    expect(host._lovelace?.saveConfig).not.toHaveBeenCalled();
+    expect(host._lovelace?.showToast).toHaveBeenCalledWith(
+      expect.objectContaining({ message: expect.stringContaining("Dashboard changed") }),
+    );
+  } finally {
+    host.remove();
+  }
+});
 it("rejects a save after disconnection", async () => {
   const host = adapter();
   expect(await updateView(host, () => true)).toBe(false);
