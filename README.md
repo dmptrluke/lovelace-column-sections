@@ -2,6 +2,8 @@
 
 Column Sections is a custom Home Assistant dashboard view with independently arranged, responsive columns. Each column stacks its sections vertically, with separate arrangements for desktop, tablet and mobile.
 
+![Column Sections dashboard](screenshots/dashboard.webp)
+
 ## Features
 
 - Up to four desktop columns, two tablet columns and one mobile column.
@@ -64,7 +66,11 @@ sections:
 
 Open **Column layout** in dashboard edit mode to arrange sections and configure the number of columns for each responsive profile.
 
+![Column layout editor](screenshots/column-layout.webp)
+
 You can also move sections directly on the dashboard to edit the active profile. Cards, badges and sections are edited using Home Assistant's native controls.
+
+![Dashboard editing](screenshots/edit-mode.webp)
 
 ## Configuration
 
