@@ -3,7 +3,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import tseslint from "typescript-eslint";
 
 export default defineConfig(
-  globalIgnores(["dist/**", "coverage/**", "column-sections.js"]),
+  globalIgnores(["dist/**", "coverage/**"]),
   js.configs.recommended,
   tseslint.configs.recommended,
   {

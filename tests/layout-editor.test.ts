@@ -84,7 +84,7 @@ function setup() {
   host.path = ["views", 0];
   host.hass = {};
   host.lovelace = { config: dashboard, editMode: true, urlPath: "test", saveConfig };
-  host.sections = config.sections.map(() => document.createElement("div"));
+  host.sections = config.sections!.map(() => document.createElement("div"));
   document.body.append(host);
   host.renderView();
   const open = () => {
@@ -194,7 +194,7 @@ it("preserves baseline labels and disables saving after a target configuration c
     dialog = x.open();
   button(dialog, "Move Alpha down").click();
   const changed = structuredClone(x.config);
-  changed.sections[0].title = "External change";
+  changed.sections![0].title = "External change";
   x.host.setConfig(changed);
   x.host.lovelace = { ...x.host.lovelace, config: { views: [changed, x.dashboard.views[1]] } };
   await flush();
@@ -224,7 +224,7 @@ it("accepts reordered configuration keys and preserves unrelated dashboard edits
   const x = setup(),
     dialog = x.open();
   button(dialog, "Move Alpha down").click();
-  const equivalent = { sections: x.config.sections, type: x.config.type };
+  const equivalent = { sections: x.config.sections!, type: x.config.type };
   const other = { ...x.dashboard.views[1], title: "Updated elsewhere" };
   x.host.setConfig(equivalent);
   x.host.lovelace = { ...x.host.lovelace, config: { views: [equivalent, other] } };
@@ -366,7 +366,7 @@ it("keeps stale drafts locally draggable while preventing persistence", async ()
   const x = setup(),
     dialog = x.open();
   const changed = structuredClone(x.config);
-  changed.sections[0].title = "External change";
+  changed.sections![0].title = "External change";
   x.host.setConfig(changed);
   x.host.lovelace = { ...x.host.lovelace, config: { views: [changed, x.dashboard.views[1]] } };
   await flush();
@@ -471,4 +471,49 @@ it("opens the native picker from the actual Add section button and saves into it
       ],
     }),
   );
+});
+
+it("opens the editor and adds the first section in a view without sections", async () => {
+  const x = setup();
+  const empty: ViewConfig = { type: "custom:column-sections" };
+  x.host.setConfig(empty);
+  x.host.sections = [];
+  x.host.lovelace = { ...x.host.lovelace, config: { views: [empty, x.dashboard.views[1]] } };
+  await flush();
+  const dialog = x.open();
+  expect(labels(dialog)).toEqual([]);
+  dialog.querySelector<HTMLButtonElement>(".layout-cancel")!.click();
+  await flush();
+  const listener = vi.fn();
+  x.host.addEventListener("show-dialog", listener);
+  x.host.root.querySelectorAll<HTMLButtonElement>(".column-add")[1].click();
+  await flush();
+  expect(listener).toHaveBeenCalledTimes(1);
+  const { lovelace } = listener.mock.calls[0][0].detail.dialogParams;
+  const proposed = structuredClone(lovelace.config);
+  expect(proposed.views[0].sections).toEqual([]);
+  proposed.views[0].sections.push({ cards: [] });
+  await lovelace.saveConfig(proposed);
+  expect(x.saveConfig).toHaveBeenCalledExactlyOnceWith({
+    views: [
+      {
+        ...empty,
+        sections: [
+          {
+            cards: [],
+            column_layout: {
+              desktop: 2,
+              desktop_order: 0,
+              tablet: 1,
+              tablet_order: 0,
+              mobile: 1,
+              mobile_order: 0,
+            },
+          },
+        ],
+      },
+      x.dashboard.views[1],
+    ],
+  });
+  expect(empty).not.toHaveProperty("sections");
 });

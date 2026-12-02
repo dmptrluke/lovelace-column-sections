@@ -63,8 +63,28 @@ export class LayoutEditor {
     const dialog = this.dialog;
     dialog.className = "layout-dialog";
     dialog.setAttribute("aria-labelledby", "column-layout-title");
-    dialog.innerHTML =
-      '<div class="layout-head"><h2 id="column-layout-title">Column layout</h2><button type="button" class="layout-icon layout-close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="layout-body"><div class="layout-tabs" role="group" aria-label="Responsive layout"></div><div class="layout-summary"><span class="layout-hint"></span><label class="layout-count">Columns <select aria-label="Column count"></select></label></div><div class="layout-board ha-scrollbar"></div><div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div><div class="layout-error" role="alert"></div><div class="layout-status" role="status"></div></div><div class="layout-actions"><button type="button" class="layout-action layout-cancel">Cancel</button><button type="button" class="layout-action primary layout-save">Save</button></div>';
+    dialog.innerHTML = `
+      <div class="layout-head">
+        <h2 id="column-layout-title">Column layout</h2>
+        <button type="button" class="layout-icon layout-close" aria-label="Close">
+          <ha-icon icon="mdi:close"></ha-icon>
+        </button>
+      </div>
+      <div class="layout-body">
+        <div class="layout-tabs" role="group" aria-label="Responsive layout"></div>
+        <div class="layout-summary">
+          <span class="layout-hint"></span>
+          <label class="layout-count">Columns <select aria-label="Column count"></select></label>
+        </div>
+        <div class="layout-board ha-scrollbar"></div>
+        <div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div>
+        <div class="layout-error" role="alert"></div>
+        <div class="layout-status" role="status"></div>
+      </div>
+      <div class="layout-actions">
+        <button type="button" class="layout-action layout-cancel">Cancel</button>
+        <button type="button" class="layout-action primary layout-save">Save</button>
+      </div>`;
     for (const selector of [".layout-close", ".layout-cancel"])
       requiredElement<HTMLButtonElement>(dialog, selector).onclick = () => this.requestClose();
     this.saveButton.onclick = () => void this.save();
@@ -205,7 +225,7 @@ export class LayoutEditor {
   }
 
   private label(index: number) {
-    const section = this.target.view.sections[index];
+    const section = this.target.view.sections?.[index];
     return (
       section?.cards?.find((card) => card.type === "heading" && card.heading)?.heading ||
       section?.title ||

@@ -77,14 +77,15 @@ Verify the following against a running Home Assistant installation:
 Update the package version and lockfile for the intended release:
 
 ```bash
-npm version 0.8.0 --no-git-tag-version
+npm version patch --no-git-tag-version
 ```
 
 Commit any version changes and create a matching Git tag.
 
 ```bash
-git tag v0.8.0
-git push origin v0.8.0
+version="v$(node -p "require('./package.json').version")"
+git tag "$version"
+git push origin "$version"
 ```
 
 The release workflow runs the project checks, builds the JavaScript module and creates a draft GitHub release containing `column-sections.js`.

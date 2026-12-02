@@ -106,7 +106,7 @@ function writeColumn(
 export function moveSection(view: ViewConfig, profile: Profile, move: SectionMove): boolean {
   const { columns } = resolveLayout(view, profile);
   if (!moveInColumns(columns, move)) return false;
-  columns.forEach((indices, col) => writeColumn(view.sections, profile, col, indices));
+  columns.forEach((indices, col) => writeColumn(view.sections ?? [], profile, col, indices));
   return true;
 }
 
@@ -146,13 +146,14 @@ export function validateDraft(sections: SectionConfig[], draft: Draft): boolean 
 }
 
 export function applyDraft(view: ViewConfig, draft: Draft): boolean {
-  if (!validateDraft(view.sections, draft)) throw Error("Invalid column arrangement");
+  const sections = view.sections ?? [];
+  if (!validateDraft(sections, draft)) throw Error("Invalid column arrangement");
   const nextProfiles = { ...view.column_layout?.profiles };
   view.column_layout = { ...view.column_layout, profiles: nextProfiles };
   for (const profile of profiles) {
     const columns = draft[profile];
     nextProfiles[profile] = { ...nextProfiles[profile], columns: columns.length };
-    columns.forEach((indices, col) => writeColumn(view.sections, profile, col, indices));
+    columns.forEach((indices, col) => writeColumn(sections, profile, col, indices));
   }
   return true;
 }
@@ -170,10 +171,6 @@ export function appendPlacedSection(
     (!section.strategy && !Array.isArray(section.cards))
   )
     throw Error("Invalid new section");
-  if ((Number(section.column_span) || 1) > 1)
-    throw Error(
-      "Column Sections does not support multi-column spanning; reduce the section width to one column before adding it.",
-    );
   if (
     !profiles.includes(profile) ||
     !Number.isInteger(col) ||
@@ -186,12 +183,13 @@ export function appendPlacedSection(
   const placement = { ...section.column_layout };
   delete placement.region;
   // Appending preserves existing section indices, including implicit column assignments.
-  const index = view.sections.push({ ...section, column_layout: placement }) - 1;
+  const sections = (view.sections ??= []);
+  const index = sections.push({ ...section, column_layout: placement }) - 1;
   for (const key of profiles) {
     const target = key === profile ? col : 0;
     const indices = draft[key][target];
     indices.push(index);
-    writeColumn(view.sections, key, target, indices);
+    writeColumn(sections, key, target, indices);
   }
   return true;
 }

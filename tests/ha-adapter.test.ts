@@ -6,6 +6,8 @@ import {
   sectionAppendFromDialog,
   updateView,
   getSaveContext,
+  captureSaveContext,
+  currentTarget,
   createSectionLovelace,
   openNativeSection,
   watchUpdate,
@@ -468,4 +470,29 @@ it("observes new hass updates without repeating the previous handle callback", a
     host.remove();
     el.remove();
   }
+});
+
+it.each(["urlPath", "saveConfig"] as const)(
+  "captures the original dashboard identity when %s changes in place",
+  (key) => {
+    const host = adapter();
+    document.body.append(host);
+    try {
+      const target = captureSaveContext(host)!;
+      expect(currentTarget(host, target)).toBe(true);
+      if (key === "urlPath") host._lovelace!.urlPath = "other";
+      else host._lovelace!.saveConfig = vi.fn();
+      expect(currentTarget(host, target)).toBe(false);
+    } finally {
+      host.remove();
+    }
+  },
+);
+
+it.each([null, {}, "invalid", [null]])("rejects malformed sections: %j", (sections) => {
+  const host = adapter();
+  const view = { type: "custom:column-sections", sections };
+  Object.assign(host, { config: view, _sections: [] });
+  host._lovelace!.config = { views: [view] };
+  expect(getSaveContext(host)).toBeUndefined();
 });

@@ -91,6 +91,8 @@ function getSaveContext(host: SaveHost): SaveContext | undefined {
   return {
     connection: host.connection,
     viewPath: view.path,
+    dashboardPath: lovelace.urlPath,
+    saveFunction: lovelace.saveConfig,
     path: path.slice(),
     view,
     config: lovelace.config,
@@ -104,8 +106,8 @@ function currentTarget(host: SaveHost, target: SaveContext): boolean {
   return (
     host.isConnected &&
     host.connection === target.connection &&
-    host._lovelace?.urlPath === target.lovelace.urlPath &&
-    host._lovelace?.saveConfig === target.lovelace.saveConfig &&
+    host._lovelace?.urlPath === target.dashboardPath &&
+    host._lovelace?.saveConfig === target.saveFunction &&
     sameConfig(host._path, target.path) &&
     host.config?.path === target.viewPath
   );
@@ -297,8 +299,9 @@ function isViewConfig(value: unknown): value is ViewConfig {
   return (
     isRecord(value) &&
     !Array.isArray(value) &&
-    Array.isArray(value.sections) &&
-    value.sections.every((section) => isRecord(section) && !Array.isArray(section)) &&
+    (value.sections === undefined ||
+      (Array.isArray(value.sections) &&
+        value.sections.every((section) => isRecord(section) && !Array.isArray(section)))) &&
     (value.path === undefined || typeof value.path === "string")
   );
 }
@@ -325,7 +328,7 @@ function sectionAppendFromDialog(
     throw Error("Unexpected native section save");
   const proposedBase = structuredClone(proposed),
     originalView = readView(proposedBase, path);
-  if (!originalView) throw Error("Unexpected native section save");
+  if (!originalView?.sections) throw Error("Unexpected native section save");
   originalView.sections.pop();
   if (!sameConfig(proposedBase, base))
     throw Error("Native dialog attempted changes outside the new section");
@@ -360,6 +363,9 @@ function createSectionLovelace(
 ): LovelaceContext {
   if (!original) throw Error("Dashboard context unavailable");
   const base = structuredClone(original.config);
+  const view = readView(base, original.path);
+  if (!view) throw Error("Dashboard context unavailable");
+  view.sections ??= [];
   let used = false;
   return {
     ...original.lovelace,

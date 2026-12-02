@@ -135,7 +135,7 @@ it("defers a changed configuration until native drag ends", async () => {
   const x = setup();
   x.start();
   const config = structuredClone(x.config);
-  config.sections[0].column_layout!.desktop = 3;
+  config.sections![0].column_layout!.desktop = 3;
   x.host.setConfig(config);
   x.host.lovelace = { ...x.host.lovelace, config: { views: [config] } };
   await Promise.resolve();
@@ -190,7 +190,7 @@ it("reconciles the latest view configuration after an interrupted drag", async (
   const x = setup();
   x.start();
   const config = structuredClone(x.config);
-  config.sections[0].column_layout!.desktop = 3;
+  config.sections![0].column_layout!.desktop = 3;
   x.host.setConfig(config);
   x.host.lovelace = { ...x.host.lovelace, config: { views: [config] } };
   window.dispatchEvent(new Event("blur"));

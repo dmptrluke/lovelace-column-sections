@@ -26,7 +26,6 @@ export interface SectionConfig {
 export interface ColumnLayoutConfig {
   profiles?: Partial<Record<Profile, { columns?: number; [key: string]: unknown }>>;
   section_gap?: number;
-  title?: string;
   [key: string]: unknown;
 }
 
@@ -36,7 +35,7 @@ export interface ViewChromeConfig {
 }
 
 export interface ViewConfig {
-  sections: SectionConfig[];
+  sections?: SectionConfig[];
   column_layout?: ColumnLayoutConfig;
   max_columns?: number;
   path?: string;

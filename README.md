@@ -70,6 +70,8 @@ Open **Column layout** in dashboard edit mode to arrange sections and configure 
 
 You can also move sections directly on the dashboard to edit the active profile. Cards, badges and sections are edited using Home Assistant's native controls.
 
+Visual layout editing requires a writable dashboard configuration. For YAML-managed dashboards, configure the layout directly in YAML.
+
 ![Dashboard editing](screenshots/edit-mode.webp)
 
 ## Configuration
@@ -106,14 +108,15 @@ sections:
         content: Full-width footer
 ```
 
-- `max_columns` sets the default column count, with profile-specific counts taking precedence.
+- `column_layout.profiles` sets the column count for each profile. `max_columns` supplies the initial default when converting a Sections view.
+- `column_layout.section_gap` sets the vertical spacing between sections in pixels (default: 24).
 - Column numbers start at 1, and order values start at 0.
 - Sections without explicit placement are distributed across columns according to their position in the configuration.
-- Set `column_layout.region` to `footer` to place a section below the columns, spanning the full width of the view. Each regular section occupies a single column.
+- Set `column_layout.region` to `footer` to place a section below the columns, spanning the full width of the view. Regular sections occupy a single column; the native section width setting does not change their placement.
 
 ## Compatibility
 
-Column Sections uses Home Assistant's native frontend components for section and card editing. Changes to the Home Assistant frontend may affect editing functionality.
+Column Sections uses Home Assistant's native frontend components for section and card editing. Changes to the Home Assistant frontend may affect editing functionality. Set persistent column counts through Column layout or `column_layout.profiles`, as Home Assistant's visual view settings can remove `max_columns`.
 
 Tested on Home Assistant 2026.11.3 using desktop and mobile browsers.
 

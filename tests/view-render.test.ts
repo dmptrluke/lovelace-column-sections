@@ -153,7 +153,7 @@ it("adopts replacement before a synchronous edit transition", async () => {
 it("removes obsolete wrappers before the new section array arrives", async () => {
   const x = setup();
   await flush();
-  const config = { ...x.config, sections: x.config.sections.slice(0, 1) };
+  const config = { ...x.config, sections: x.config.sections!.slice(0, 1) };
   x.host.setConfig(config);
   await flush();
   expect(x.host.root.querySelectorAll(".section")).toHaveLength(1);

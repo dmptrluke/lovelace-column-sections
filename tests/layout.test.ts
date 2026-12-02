@@ -99,7 +99,7 @@ describe("section moves", () => {
     for (const profile of ["tablet", "mobile"] as const) {
       expect(resolveLayout(config, profile)).toEqual(resolveLayout(before, profile));
     }
-    expect(config.sections[4]).toEqual(before.sections[4]);
+    expect(config.sections![4]).toEqual(before.sections![4]);
   });
 
   it.each([
