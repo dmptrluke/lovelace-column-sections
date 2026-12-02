@@ -18,7 +18,7 @@ export const viewTemplate = `<style>
    .layout-action.primary{background:var(--primary-color);color:var(--text-primary-color,#fff)}
    .layout-action:disabled,.layout-icon:disabled{opacity:.4;cursor:default}
    .layout-action ha-icon,.layout-icon ha-icon{--mdc-icon-size:20px}
-   .layout-dialog{box-sizing:border-box;width:min(860px,calc(100vw - 28px));max-width:860px;max-height:calc(100dvh - 32px);padding:0;border:0;border-radius:var(--ha-border-radius-xl,24px);background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 16px 48px #0005;overflow:auto}
+   .layout-dialog{box-sizing:border-box;width:min(860px,calc(100vw - 28px));max-width:860px;max-height:calc(100dvh - 32px);padding:0;border:0;border-radius:var(--ha-border-radius-xl,24px);background:var(--card-background-color);color:var(--primary-text-color);box-shadow:0 16px 48px #0005;overflow:auto;overscroll-behavior:contain}
    .layout-dialog::backdrop{background:#0008}
    .layout-head,.layout-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 24px}
    .layout-head h2{font-size:20px;font-weight:500;margin:0}
@@ -30,7 +30,7 @@ export const viewTemplate = `<style>
    .layout-summary span,.layout-hint{color:var(--secondary-text-color);font-size:13px}
    .layout-count{display:flex;align-items:center;gap:8px}
    .layout-count select{font:inherit;background:var(--card-background-color);color:var(--primary-text-color);border:1px solid var(--divider-color);padding:6px 8px;border-radius:8px}
-   .layout-board{display:grid;grid-template-columns:repeat(var(--draft-count,3),minmax(165px,1fr));gap:12px;overflow-x:auto;padding:3px 2px 8px}
+   .layout-board{display:grid;grid-template-columns:repeat(var(--draft-count,3),minmax(165px,1fr));gap:12px;overflow-x:auto;overscroll-behavior-x:contain;padding:3px 2px 8px}
    .layout-lane{border:1px solid var(--divider-color);border-radius:16px;padding:10px;min-width:0;background:var(--secondary-background-color)}
    .layout-lane-head{display:flex;align-items:center;gap:2px;font-size:12px;font-weight:500;margin-bottom:8px}
    .layout-lane-head span{flex:1}

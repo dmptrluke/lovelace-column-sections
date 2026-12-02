@@ -114,14 +114,14 @@ it.each([
   x.drop(col, slot);
   x.onEnd.mockImplementation(() => expect(x.lists.map((l) => [...l.children])).toEqual(original));
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col, slot }, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col, slot }, x.state, null);
   expect(x.sort.active).toBe(false);
 });
 it("does not commit a drag without movement", async () => {
   const x = setup();
   x.start();
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, null);
 });
 it("invalidates without releasing the render lock", async () => {
   const x = setup();
@@ -131,14 +131,14 @@ it("invalidates without releasing the render lock", async () => {
   x.sort.sync(x.lists.slice(0, 1), false);
   expect(x.lists.map((l) => l.parentElement)).toEqual(x.elements);
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("rejects a stale snapshot", async () => {
   const x = setup();
   x.drop(0, 1);
   x.stale();
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("rejects incorrect native destination index", async () => {
   const x = setup();
@@ -146,14 +146,14 @@ it("rejects incorrect native destination index", async () => {
   x.lists[0].append(x.lists[0].children[0]);
   x.event(0, "item-moved", { oldIndex: 0, newIndex: 0 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("rejects multiple drop proposals", async () => {
   const x = setup();
   x.drop(0, 1);
   x.event(0, "item-moved", { oldIndex: 0, newIndex: 1 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("ignores nested events", () => {
   const x = setup();
@@ -173,7 +173,7 @@ it("clears wrappers and listeners when the view is torn down", () => {
   expect(x.lists[0].childNodes.length).toBe(2);
   x.event(0, "drag-start");
   expect(x.onStart).toHaveBeenCalledTimes(1);
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("restores normal lists when native capability disappears", () => {
   const x = setup();
@@ -188,28 +188,28 @@ it.each([null, "", false, "0", NaN, -1, 1.5])("rejects invalid item identity %s"
   x.lists[1].append(item);
   x.event(1, "item-added", { data, item, index: 1 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("rejects an item reference that is not in the destination", async () => {
   const x = setup();
   x.start();
   x.event(1, "item-added", { data: 0, item: x.lists[0].children[0], index: 1 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("preserves hidden section indices", async () => {
   const x = setup();
   (x.lists[0].children[0] as HTMLElement).hidden = true;
   x.drop(1, 0, 1);
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 1, col: 1, slot: 0 }, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 1, col: 1, slot: 0 }, x.state, null);
 });
 it("rejects a failed native rollback", async () => {
   const x = setup();
   x.drop(1, 1);
   x.event(0, "drag-end");
   await Promise.resolve();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("removes obsolete wrappers and retains existing lists", () => {
   const x = setup();
@@ -231,7 +231,7 @@ it("accepts the native fallback ghost during drag-start", async () => {
   x.event(1, "item-added", { index: 1, data: 0, item });
   x.event(0, "item-removed", { index: 0 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 1, slot: 1 }, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 1, slot: 1 }, x.state, null);
 });
 it("holds the render lock even when the initial list fails validation", async () => {
   const x = setup();
@@ -241,7 +241,7 @@ it("holds the render lock even when the initial list fails validation", async ()
   expect(x.sort.active).toBe(true);
   unknown.remove();
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 
 it.each(["pointerup", "mouseup", "touchend", "dragend", "drop"])(
@@ -256,7 +256,7 @@ it.each(["pointerup", "mouseup", "touchend", "dragend", "drop"])(
     await vi.runAllTimersAsync();
     expect(x.sort.active).toBe(false);
     expect(x.lists.map((list) => [...list.children])).toEqual(original);
-    expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+    expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
   },
 );
 it("allows the ordinary native completion before release recovery", async () => {
@@ -266,7 +266,7 @@ it("allows the ordinary native completion before release recovery", async () => 
   document.dispatchEvent(new Event("pointerup", { bubbles: true }));
   await x.finish();
   await vi.runAllTimersAsync();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 1, slot: 1 }, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 1, slot: 1 }, x.state, null);
   expect(x.elements.every((el) => el.isConnected)).toBe(true);
 });
 it("recovers on window blur without native rollback", () => {
@@ -284,7 +284,7 @@ it("recovers on window blur without native rollback", () => {
   expect(item.className).toBe("section");
   expect(item.style.cssText).toBe("");
   expect(Reflect.has(item, "placeholder")).toBe(false);
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("does not treat native pointercancel at drag start as a release", async () => {
   vi.useFakeTimers();
@@ -294,7 +294,7 @@ it("does not treat native pointercancel at drag start as a release", async () =>
   await vi.runAllTimersAsync();
   expect(x.sort.active).toBe(true);
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, null);
 });
 it("cancels a touch fallback on pointercancel", async () => {
   vi.useFakeTimers();
@@ -307,7 +307,7 @@ it("cancels a touch fallback on pointercancel", async () => {
   await vi.runAllTimersAsync();
   expect(x.sort.active).toBe(false);
   expect(ghost.isConnected).toBe(false);
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 it("rejects a native completion following touchcancel", async () => {
   vi.useFakeTimers();
@@ -316,7 +316,7 @@ it("rejects a native completion following touchcancel", async () => {
   document.dispatchEvent(new Event("touchcancel", { bubbles: true }));
   await x.finish();
   await vi.runAllTimersAsync();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
 });
 
 it("ignores element focus loss during a drag", async () => {
@@ -325,7 +325,7 @@ it("ignores element focus loss during a drag", async () => {
   x.lists[0].dispatchEvent(new FocusEvent("blur", { composed: true }));
   expect(x.sort.active).toBe(true);
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, null);
 });
 it("recovers when the document becomes hidden", () => {
   const x = setup();
@@ -334,8 +334,41 @@ it("recovers when the document becomes hidden", () => {
   try {
     document.dispatchEvent(new Event("visibilitychange"));
     expect(x.sort.active).toBe(false);
-    expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+    expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
   } finally {
     hidden.mockRestore();
   }
+});
+
+it("accepts a touch-fallback index including a ghost removed before drop dispatch", async () => {
+  const x = setup();
+  const ghost = x.lists[0].children[0].cloneNode(true) as HTMLElement;
+  ghost.classList.add("sortable-fallback");
+  x.lists[0].append(ghost);
+  x.start();
+  const item = x.lists[0].children[0];
+  x.lists[0].append(item);
+  // SortableJS computes newIndex while the fallback clone precedes the item,
+  // then removes the clone before firing item-moved.
+  const reportedIndex = [...x.lists[0].children].indexOf(item);
+  expect(reportedIndex).toBe(2);
+  ghost.remove();
+  x.event(0, "item-moved", { oldIndex: 0, newIndex: reportedIndex });
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 0, slot: 1 }, x.state, null);
+});
+it("still rejects a fallback drop with an unrelated order change", async () => {
+  const x = setup();
+  const ghost = x.lists[0].children[0].cloneNode(true) as HTMLElement;
+  ghost.classList.add("sortable-fallback");
+  x.lists[0].append(ghost);
+  x.start();
+  ghost.remove();
+  x.event(0, "item-moved", { oldIndex: 0, newIndex: 3 });
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(
+    null,
+    x.state,
+    "native drop index or destination order mismatch",
+  );
 });

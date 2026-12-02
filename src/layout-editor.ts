@@ -51,9 +51,12 @@ export class LayoutEditor {
         state.profile === this.profile &&
         HA.sameConfig(state.lanes, this.lanes),
       onStart: () => this.refresh(),
-      onEnd: (move, _state, invalid) => {
+      onEnd: (move, _state, reason) => {
         if (this.disposed) return;
-        if (invalid || (move && moveInColumns(this.lanes, move))) this.renderBoard();
+        requiredElement(this.dialog, ".layout-error").textContent = reason
+          ? "Section move cancelled: " + reason + "."
+          : "";
+        if (reason || (move && moveInColumns(this.lanes, move))) this.renderBoard();
         else this.refresh();
       },
     });
@@ -61,7 +64,7 @@ export class LayoutEditor {
     dialog.className = "layout-dialog";
     dialog.setAttribute("aria-labelledby", "column-layout-title");
     dialog.innerHTML =
-      '<div class="layout-head"><h2 id="column-layout-title">Column layout</h2><button type="button" class="layout-icon layout-close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="layout-body"><div class="layout-tabs" role="group" aria-label="Responsive layout"></div><div class="layout-summary"><span class="layout-hint"></span><label class="layout-count">Columns <select aria-label="Column count"></select></label></div><div class="layout-board"></div><div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div><div class="layout-error" role="alert"></div><div class="layout-status" role="status"></div></div><div class="layout-actions"><button type="button" class="layout-action layout-cancel">Cancel</button><button type="button" class="layout-action primary layout-save">Save</button></div>';
+      '<div class="layout-head"><h2 id="column-layout-title">Column layout</h2><button type="button" class="layout-icon layout-close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="layout-body"><div class="layout-tabs" role="group" aria-label="Responsive layout"></div><div class="layout-summary"><span class="layout-hint"></span><label class="layout-count">Columns <select aria-label="Column count"></select></label></div><div class="layout-board ha-scrollbar"></div><div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div><div class="layout-error" role="alert"></div><div class="layout-status" role="status"></div></div><div class="layout-actions"><button type="button" class="layout-action layout-cancel">Cancel</button><button type="button" class="layout-action primary layout-save">Save</button></div>';
     for (const selector of [".layout-close", ".layout-cancel"])
       requiredElement<HTMLButtonElement>(dialog, selector).onclick = () => this.requestClose();
     this.saveButton.onclick = () => void this.save();
@@ -272,9 +275,9 @@ export class LayoutEditor {
         item.className = "layout-item";
         identify(item, index);
         const top = document.createElement("div");
-        top.className = "layout-item-top";
+        top.className = "layout-item-top section-actions";
         const handle = iconElement("mdi:drag");
-        handle.className = "layout-handle";
+        handle.className = "layout-handle handle";
         handle.setAttribute("aria-hidden", "true");
         const label = document.createElement("span");
         label.className = "layout-item-title";

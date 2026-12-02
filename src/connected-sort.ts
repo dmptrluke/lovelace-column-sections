@@ -24,7 +24,7 @@ export interface SortOptions<S extends SortState> {
   available?: () => boolean;
   onFailure?: (error: unknown) => void;
   onStart?: () => void;
-  onEnd: (move: SectionMove | null, state: S | null, invalid: boolean) => void;
+  onEnd: (move: SectionMove | null, state: S | null, reason: string | null) => void;
 }
 interface Entry {
   sort: Sortable;
@@ -35,7 +35,8 @@ interface Entry {
 interface Drag<S extends SortState> {
   source: Entry;
   state: S | null;
-  proposal?: SectionMove | null;
+  proposal?: SectionMove;
+  reason: string | null;
   listeners: AbortController;
   items: Item[];
   release?: ReturnType<typeof setTimeout>;
@@ -148,17 +149,17 @@ export class ConnectedSort<S extends SortState = SortState> {
   }
 
   // Invalidation preserves the interaction until native rollback completes.
-  invalidate(): void {
-    if (this.drag) this.drag.proposal = null;
+  invalidate(reason = "layout changed during drag"): void {
+    if (this.drag) this.drag.reason ??= reason;
   }
 
-  clear(): void {
+  clear(reason = "interaction interrupted"): void {
     const drag = this.drag;
     if (drag) this.finishInteraction(drag);
     for (const entry of this.entries.values()) this.unmount(entry);
     if (drag) {
       this.restoreInterruptedItems(drag.source.list, drag.items);
-      this.options.onEnd(null, drag.state, true);
+      this.options.onEnd(null, drag.state, drag.reason ?? reason);
     }
   }
 
@@ -201,7 +202,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     const drag: Drag<S> = {
       source: entry,
       state,
-      proposal: valid ? undefined : null,
+      reason: valid ? null : "initial section order or save context unavailable",
       listeners: new AbortController(),
       items: [...this.entries.values()].flatMap(({ list }) => Array.from(list.children) as Item[]),
     };
@@ -214,7 +215,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     const doc = drag.source.list.ownerDocument;
     const options = { capture: true, signal: drag.listeners.signal };
     const interrupted = () => {
-      if (this.drag === drag) this.clear();
+      if (this.drag === drag) this.clear("native drag completion not received");
     };
     const released = () => {
       if (drag.release !== undefined) return;
@@ -226,7 +227,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     doc.addEventListener(
       "touchcancel",
       () => {
-        this.invalidate();
+        this.invalidate("touch gesture cancelled");
         released();
       },
       options,
@@ -236,17 +237,23 @@ export class ConnectedSort<S extends SortState = SortState> {
       () => {
         // Native HTML dragging itself emits pointercancel; fallback dragging has a ghost.
         if (drag.items.some((item) => item.classList.contains("sortable-fallback"))) {
-          this.invalidate();
+          this.invalidate("pointer gesture cancelled");
           released();
         }
       },
       options,
     );
-    doc.defaultView?.addEventListener("blur", interrupted, { signal: drag.listeners.signal });
+    doc.defaultView?.addEventListener(
+      "blur",
+      () => {
+        if (this.drag === drag) this.clear("window lost focus");
+      },
+      { signal: drag.listeners.signal },
+    );
     doc.addEventListener(
       "visibilitychange",
       () => {
-        if (doc.hidden) interrupted();
+        if (doc.hidden && this.drag === drag) this.clear("document hidden");
       },
       options,
     );
@@ -254,7 +261,7 @@ export class ConnectedSort<S extends SortState = SortState> {
 
   private stage(entry: Entry, detail: SortDetail | undefined, added: boolean): void {
     const drag = this.drag;
-    if (!drag || drag.proposal === null || !drag.state) return;
+    if (!drag || drag.reason || !drag.state) return;
     const lanes = drag.state.lanes;
     const source = lanes[drag.source.col];
     const destination = lanes[entry.col];
@@ -280,14 +287,23 @@ export class ConnectedSort<S extends SortState = SortState> {
             source.filter((i) => i !== from),
           )))
     ) {
-      drag.proposal = null;
+      drag.reason = "native drop identity or source order mismatch";
       return;
     }
     const expected = destination.filter((i) => i !== from);
-    drag.proposal =
-      validatedSlot(order(entry.list), expected, from) === slot
-        ? { from, col: entry.col, slot }
-        : null;
+    const actualSlot = validatedSlot(order(entry.list), expected, from);
+    // SortableJS computes newIndex before removing its touch fallback ghost.
+    const fallbackOffset =
+      entry === drag.source &&
+      drag.items.some((item) => item.classList.contains("sortable-fallback"));
+    if (
+      actualSlot === null ||
+      (actualSlot !== slot && !(fallbackOffset && slot === actualSlot + 1))
+    ) {
+      drag.reason = "native drop index or destination order mismatch";
+      return;
+    }
+    drag.proposal = { from, col: entry.col, slot: actualSlot };
   }
 
   private end(entry: Entry): void {
@@ -302,16 +318,16 @@ export class ConnectedSort<S extends SortState = SortState> {
           matches(order(list), drag.state!.lanes[col]),
         );
       if (!rolledBack) {
-        this.clear();
+        this.clear("native rollback did not restore section order");
         return;
       }
       this.finishInteraction(drag);
-      const valid =
-        !!drag.state &&
-        drag.proposal !== null &&
-        this.available() &&
-        this.options.valid(drag.state);
-      this.options.onEnd(valid ? (drag.proposal ?? null) : null, drag.state, !valid);
+      const reason =
+        drag.reason ??
+        (!this.available() || !this.options.valid(drag.state!)
+          ? "layout or save context changed during drag"
+          : null);
+      this.options.onEnd(reason ? null : (drag.proposal ?? null), drag.state, reason);
     });
   }
 }

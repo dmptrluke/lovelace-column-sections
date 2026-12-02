@@ -64,7 +64,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       available: () => HA.available(this, "ha-sortable"),
       onFailure: (error) => HA.reportFailure(this, "ha-sortable", error),
       itemSelector: ".section",
-      handleSelector: ".handle",
+      handleSelector: ".section-actions .handle",
       snapshot: () => {
         if (
           !this.config ||
@@ -95,14 +95,12 @@ export class Composition extends HTMLElement implements AdapterHost {
         this.profile() === s.profile &&
         JSON.stringify(this.config.sections) === s.snapshot,
       onStart: () => this.setAttribute("sorting", ""),
-      onEnd: (move, state, invalid) => {
+      onEnd: (move, state, reason) => {
         this.removeAttribute("sorting");
         if (!this.isConnected) return;
         if (move && state) void this.commitMove(move, state);
         else {
-          if (invalid)
-            this.notice.textContent =
-              "Section move cancelled: layout changed or drop could not be verified.";
+          if (reason) this.notice.textContent = "Section move cancelled: " + reason + ".";
           this.schedule();
         }
       },

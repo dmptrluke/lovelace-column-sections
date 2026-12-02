@@ -445,3 +445,11 @@ it("does not restore focus to an old toolbar after navigating away", async () =>
   expect(dialog.isConnected).toBe(false);
   expect(focus).not.toHaveBeenCalled();
 });
+
+it("uses the native section handle exception and scroll surface for swipe navigation", () => {
+  const x = setup(),
+    dialog = x.open();
+  expect(dialog.querySelector(".layout-board")?.matches(".ha-scrollbar")).toBe(true);
+  for (const handle of dialog.querySelectorAll(".layout-handle"))
+    expect(handle.matches(".section-actions .handle")).toBe(true);
+});
