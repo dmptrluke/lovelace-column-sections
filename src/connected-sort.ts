@@ -8,7 +8,9 @@ interface SortDetail {
   oldIndex?: unknown;
   item?: unknown;
 }
-export interface SortState { lanes: Lanes }
+export interface SortState {
+  lanes: Lanes;
+}
 export interface SortOptions<S extends SortState> {
   group: string;
   itemSelector: string;
@@ -47,7 +49,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     this.lists.set(sort, entry);
 
     const on = (name: string, fn: (detail: SortDetail | undefined) => void) => {
-      const handler: EventListener = event => {
+      const handler: EventListener = (event) => {
         if (event.composedPath()[0] !== sort) return;
         event.stopPropagation();
         fn(event instanceof CustomEvent ? event.detail : undefined);
@@ -56,8 +58,8 @@ export class ConnectedSort<S extends SortState = SortState> {
       entry.listeners.push([name, handler]);
     };
     on("drag-start", () => this.begin(entry));
-    on("item-moved", detail => this.stage(entry, detail, false));
-    on("item-added", detail => this.stage(entry, detail, true));
+    on("item-moved", (detail) => this.stage(entry, detail, false));
+    on("item-added", (detail) => this.stage(entry, detail, true));
     on("item-removed", () => {});
     on("drag-end", () => this.end(entry));
 
@@ -78,7 +80,9 @@ export class ConnectedSort<S extends SortState = SortState> {
     if (!available("ha-sortable")) {
       sort.setAttribute("disabled", "");
       if (entry.configured) {
-        try { sort.disabled = true; } catch {}
+        try {
+          sort.disabled = true;
+        } catch {}
       }
       return false;
     }
@@ -98,7 +102,9 @@ export class ConnectedSort<S extends SortState = SortState> {
     } catch (error) {
       reportFailure("ha-sortable", error);
       sort.setAttribute("disabled", "");
-      try { sort.disabled = true; } catch {}
+      try {
+        sort.disabled = true;
+      } catch {}
       return false;
     }
   }
@@ -109,7 +115,11 @@ export class ConnectedSort<S extends SortState = SortState> {
     if (this.active?.source === entry) this.cancel();
     for (const [name, handler] of entry.listeners) sort.removeEventListener(name, handler);
     if (entry.configured) {
-      try { sort.disabled = true; } catch (error) { reportFailure("ha-sortable", error); }
+      try {
+        sort.disabled = true;
+      } catch (error) {
+        reportFailure("ha-sortable", error);
+      }
     }
     this.lists.delete(sort);
   }
@@ -152,19 +162,26 @@ export class ConnectedSort<S extends SortState = SortState> {
     }
 
     const oldIndex = sectionIndex(detail?.oldIndex);
-    const from = added ? sectionIndex(detail?.data) : oldIndex === null ? undefined : drag.original[oldIndex];
+    const from = added
+      ? sectionIndex(detail?.data)
+      : oldIndex === null
+        ? undefined
+        : drag.original[oldIndex];
     if (typeof from !== "number" || !drag.original.includes(from) || !drag.state.lanes[entry.col]) {
       drag.invalid = true;
       return;
     }
-    if (added && (!(detail?.item instanceof Element) || this.options.readItem(detail.item) !== from)) {
+    if (
+      added &&
+      (!(detail?.item instanceof Element) || this.options.readItem(detail.item) !== from)
+    ) {
       drag.invalid = true;
       return;
     }
     const order = [...entry.list.children]
-      .map(node => this.options.readItem(node))
+      .map((node) => this.options.readItem(node))
       .filter((index): index is number => index !== null && Number.isInteger(index));
-    const expected = drag.state.lanes[entry.col].filter(index => index !== from);
+    const expected = drag.state.lanes[entry.col].filter((index) => index !== from);
     const slot = validatedSlot(order, expected, from);
     if (slot === null) {
       drag.invalid = true;

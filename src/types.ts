@@ -1,5 +1,5 @@
 export const profiles = ["desktop", "tablet", "mobile"] as const;
-export type Profile = typeof profiles[number];
+export type Profile = (typeof profiles)[number];
 export type OrderKey = `${Profile}_order`;
 export const limits: Record<Profile, number> = { desktop: 4, tablet: 2, mobile: 1 };
 
@@ -54,5 +54,9 @@ export interface Placement {
 
 export type Lanes = number[][];
 export type Draft = Record<Profile, Lanes>;
-export interface SectionMove { from: number; col: number; slot: number }
+export interface SectionMove {
+  from: number;
+  col: number;
+  slot: number;
+}
 export type ViewChange = (view: ViewConfig) => boolean | void;
