@@ -118,7 +118,7 @@ sections:
 
 Column Sections uses Home Assistant's native frontend components for section and card editing. Changes to the Home Assistant frontend may affect editing functionality. Set persistent column counts through Column layout or `column_layout.profiles`, as Home Assistant's visual view settings can remove `max_columns`.
 
-Tested on Home Assistant 2026.11.3 using desktop and mobile browsers.
+Tested on Home Assistant 2026.11.3 and 2026.12.0 using desktop and mobile browsers.
 
 ## Development
 
