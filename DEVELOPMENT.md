@@ -90,6 +90,12 @@ git tag "$version"
 git push origin "$version"
 ```
 
-The release workflow runs the project checks, builds the JavaScript module and creates a draft GitHub release containing `column-sections.js`.
+The release workflow runs the project checks, builds and attests `column-sections.js`, and creates a draft GitHub release.
 
 Review the release notes and publish the draft to make the version available through the Marketplace.
+
+Verify the provenance of a downloaded release asset:
+
+```bash
+gh attestation verify column-sections.js --repo dmptrluke/lovelace-column-sections
+```
