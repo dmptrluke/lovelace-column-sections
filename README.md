@@ -6,7 +6,7 @@ Column Sections is a custom Home Assistant dashboard view with independently arr
 
 - Up to four desktop columns, two tablet columns and one mobile column.
 - Independent section placement and ordering for each responsive profile.
-- Drag-and-drop layout editing and keyboard-accessible movement controls.
+- Drag-and-drop and arrow controls for arranging sections.
 - Native Home Assistant section editing, section creation, headers and footers.
 - Full-width footer sections.
 
@@ -38,7 +38,7 @@ lovelace:
       type: module
 ```
 
-When updating a manually installed copy, replace the file and change its URL version. Keep one resource registration for Column Sections.
+When updating a manually installed copy, replace the file and change its URL version.
 
 ## Usage
 
@@ -62,11 +62,13 @@ sections:
         heading: Kitchen
 ```
 
-Open **Column layout** in dashboard edit mode to arrange sections, set column counts, and switch between desktop, tablet and mobile arrangements. Each arrangement is saved independently. Move sections directly on the dashboard to edit its active arrangement. Use Home Assistant's usual controls to edit cards, badges, and sections.
+Open **Column layout** in dashboard edit mode to arrange sections and configure the number of columns for each responsive profile.
+
+You can also move sections directly on the dashboard to edit the active profile. Cards, badges and sections are edited using Home Assistant's native controls.
 
 ## Configuration
 
-The layout editor manages placement automatically. YAML is also supported:
+Column placement and ordering are managed through the layout editor, but can also be configured directly in YAML.
 
 ```yaml
 max_columns: 3
@@ -98,57 +100,21 @@ sections:
         content: Full-width footer
 ```
 
-- `max_columns` supplies the initial column count, with profile-specific counts taking precedence.
-- Desktop supports 1–4 columns, tablet 1–2, and mobile 1. Profiles follow available dashboard content width.
-- Section assignments use one-based column numbers and zero-based order values within each column. Sections without valid assignments are distributed by their index in the configuration.
-- A section with `column_layout.region: footer` spans the view below the columns. The native view header and footer also remain available.
-- Each regular section occupies a single column. Multi-column section spans are outside the layout model.
-
-To return to native Sections, change the view type back to `sections`. Home Assistant uses its normal section ordering.
+- `max_columns` sets the default column count, with profile-specific counts taking precedence.
+- Column numbers start at 1, and order values start at 0.
+- Sections without explicit placement are distributed across columns according to their position in the configuration.
+- Set `column_layout.region` to `footer` to place a section below the columns, spanning the full width of the view. Each regular section occupies a single column.
 
 ## Compatibility
 
-Live-tested on Home Assistant 2026.11.3, on desktop and mobile, including native section creation, card editing, responsive placement, persistence and Swipe Navigation 1.16.3.
+Column Sections uses Home Assistant's native frontend components for section and card editing. Changes to the Home Assistant frontend may affect editing functionality.
 
-Column Sections uses Home Assistant frontend components and private interfaces for native editing and section creation. Section content remains available if native editor components fail to load. The view reports unavailable features; reloading retries native integration. Layout saves require complete section content and a valid dashboard context.
-
-Report issues with the installed Column Sections version, Home Assistant version, browser or app, reproduction steps and any relevant browser console messages.
+Tested on Home Assistant 2026.11.3 using desktop and mobile browsers.
 
 ## Development
 
-Node.js 22.13 or later in the 22.x series, or Node.js 24 or later.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for build instructions, testing and releases.
 
-```sh
-npm ci
-npm run check
-```
+## License
 
-| Command                | Purpose                                            |
-| ---------------------- | -------------------------------------------------- |
-| `npm run format`       | Format source and project files with Prettier      |
-| `npm run format:check` | Check formatting                                   |
-| `npm run lint`         | Check source and tests with ESLint                 |
-| `npm run typecheck`    | Check source and tests with TypeScript             |
-| `npm test`             | Run the regression suite                           |
-| `npm run test:watch`   | Run tests in watch mode                            |
-| `npm run build`        | Build `dist/column-sections.js`                    |
-| `npm run check`        | Run formatting, lint, type checks, tests and build |
-
-### Source
-
-| Module                         | Responsibility                                         |
-| ------------------------------ | ------------------------------------------------------ |
-| `index.ts`                     | Custom element registration                            |
-| `column-sections.ts`           | View lifecycle, section placement and editor mounting  |
-| `layout.ts`, `types.ts`        | Layout configuration, ordering and responsive profiles |
-| `layout-editor.ts`             | Responsive layout dialog                               |
-| `connected-sort.ts`            | Drag-and-drop transactions                             |
-| `ha-adapter.ts`, `ha-types.ts` | Home Assistant frontend integration and contracts      |
-| `native-components.ts`         | Native component loading and compatibility checks      |
-| `dom.ts`, `styles.ts`          | DOM utilities and view template                        |
-
-The runtime bundle is generated by esbuild. Vitest covers layout operations, native sortable transactions and configuration persistence. GitHub Actions runs the project checks on pushes to main and pull requests.
-
-### Releases
-
-A version tag matching `package.json` runs the complete checks and builds the release bundle. The release workflow creates a draft GitHub release with the compiled module attached. Review the notes and publish the draft when ready. Published releases provide the downloadable module used by the Marketplace.
+MIT. See [LICENSE](LICENSE).

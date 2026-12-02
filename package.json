@@ -2,6 +2,7 @@
   "name": "lovelace-column-sections",
   "version": "0.8.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit && tsc -p tsconfig.tests.json --noEmit",
