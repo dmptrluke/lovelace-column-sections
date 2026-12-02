@@ -15,35 +15,27 @@ const contracts = {
 } as const;
 export type NativeTag = keyof typeof contracts;
 export const nativeTags = Object.keys(contracts) as NativeTag[];
-export interface Capability {
-  state: "ready" | "missing" | "incompatible";
-  detail: string;
-}
-
-const checks = new Map<NativeTag, Capability>();
+const checks = new Map<NativeTag, boolean>();
 const subscribers = new Set<() => void>();
 let watching = false;
 let pending: Promise<boolean> | undefined;
-let loadError = "";
 
-export function status(tag: NativeTag): Capability {
-  if (!customElements.get(tag)) return { state: "missing", detail: "Not registered" };
+export function available(tag: NativeTag): boolean {
+  if (!customElements.get(tag)) return false;
   const cached = checks.get(tag);
-  if (cached) return cached;
-  let result: Capability;
+  if (cached !== undefined) return cached;
+  let ready = false;
   try {
     const element = document.createElement(tag);
     const missing = contracts[tag].filter((property) => !(property in element));
-    result = missing.length
-      ? { state: "incompatible", detail: "Missing " + missing.join(", ") }
-      : { state: "ready", detail: "Interface available" };
+    ready = missing.length === 0;
+    if (!ready) console.warn("Column Sections: " + tag + " missing " + missing.join(", "));
   } catch (error) {
-    result = { state: "incompatible", detail: errorMessage(error) };
+    console.warn("Column Sections: " + tag, errorMessage(error));
   }
-  checks.set(tag, result);
-  return result;
+  checks.set(tag, ready);
+  return ready;
 }
-export const available = (tag: NativeTag) => status(tag).state === "ready";
 
 function notify() {
   for (const subscriber of subscribers) subscriber();
@@ -85,7 +77,6 @@ export function withTimeout<T>(
 export function loadNativeSections(): Promise<boolean> {
   if (customElements.get("hui-sections-view")) return Promise.resolve(true);
   if (pending) return pending;
-  loadError = "";
   pending = (async () => {
     await withTimeout(
       customElements.whenDefined("hui-view"),
@@ -108,8 +99,7 @@ export function loadNativeSections(): Promise<boolean> {
     return true;
   })()
     .catch((error) => {
-      loadError = errorMessage(error);
-      console.warn("Column Sections: " + loadError);
+      console.warn("Column Sections: " + errorMessage(error));
       return false;
     })
     .finally(() => {
@@ -119,17 +109,4 @@ export function loadNativeSections(): Promise<boolean> {
   return pending;
 }
 
-export function loaderStatus() {
-  if (customElements.get("hui-sections-view"))
-    return { state: "ready", detail: "Sections view registered" };
-  if (pending) return { state: "loading", detail: "Sections view registration in progress" };
-  return {
-    state: loadError ? "failed" : "missing",
-    detail: loadError || "Sections view not registered",
-  };
-}
-
-export function resetNativeChecks() {
-  checks.clear();
-  loadError = "";
-}
+export const nativePickerAvailable = () => !!customElements.get("hui-sections-view");

@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import {
   available,
   loadNativeSections,
-  loaderStatus,
+  nativePickerAvailable,
   subscribeNative,
 } from "../src/native-components";
 
@@ -26,7 +26,7 @@ it("shares a load, observes late registration and unsubscribes disconnected view
   expect(loadNativeSections()).toBe(loading);
   expect(await loading).toBe(true);
   expect(create).toHaveBeenCalledTimes(1);
-  expect(loaderStatus().state).toBe("ready");
+  expect(nativePickerAvailable()).toBe(true);
   expect(available("hui-view-header")).toBe(false);
   customElements.define(
     "hui-view-header",

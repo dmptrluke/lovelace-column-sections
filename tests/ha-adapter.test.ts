@@ -8,6 +8,8 @@ import {
   createSectionLovelace,
   openNativeSection,
   watchUpdate,
+  setHass,
+  sectionEditor,
   available,
   reportFailure,
 } from "../src/ha-adapter";
@@ -140,12 +142,9 @@ function adapter(): AdapterHost & HTMLElement {
     sectionTimer: undefined,
     nativeSubscription: undefined,
     nativeFailures: new Map(),
-    nativeCreateReady: false,
+    connection: 1,
     nativeCreateError: "",
     place: vi.fn(),
-    step: vi.fn(),
-    count: () => 3,
-    moveColumn: vi.fn(async () => true),
   });
 }
 it("rejects equal-length sections from the wrong view", () => {
@@ -335,7 +334,6 @@ it("opens the native dialog only after it registers", async () => {
     expect(await pending.result).toBe(true);
     expect(listener).toHaveBeenCalledTimes(1);
     expect(listener.mock.calls[0][0].detail.dialogParams.containerPath).toEqual(["views", 0]);
-    expect(host.nativeCreateReady).toBe(true);
   } finally {
     host.remove();
   }
@@ -359,13 +357,12 @@ it("rejects a dialog save from an earlier view connection", async () => {
   const host = adapter();
   document.body.append(host);
   try {
-    host.nativeSubscription = () => {};
     const bridge = createSectionLovelace(host, "desktop", 0);
     const proposed = structuredClone(bridge.config!) as { views: { sections: unknown[] }[] };
     proposed.views[0].sections.push({ cards: [] });
     host.remove();
     document.body.append(host);
-    host.nativeSubscription = () => {};
+    host.connection++;
     await bridge.saveConfig!(proposed);
     expect(host._lovelace?.saveConfig).not.toHaveBeenCalled();
     expect(host.notice.textContent).toContain("Dashboard changed");
@@ -400,4 +397,39 @@ it("blocks concurrent layout saves and releases the lock", async () => {
   } finally {
     host.remove();
   }
+});
+
+it("accepts equivalent configurations with different mapping key order", () => {
+  const host = adapter();
+  host.config = { sections: [{ cards: [] }], type: "custom:column-sections" };
+  expect(getSaveContext(host)).toBeDefined();
+});
+it("does not read dashboard configuration when forwarding hass", () => {
+  const host = adapter();
+  const el = document.createElement("div");
+  host.header = el;
+  const node = document.createElement("div");
+  const section = document.createElement("div");
+  const editor: NativeElement = document.createElement("div");
+  host._wrappers.set(section, { node, section, index: 0, col: 0, footer: false, editor });
+  Object.defineProperty(host, "_lovelace", {
+    get: () => {
+      throw Error("unexpected validation");
+    },
+  });
+  const hass = { localize: () => "test" };
+  setHass(host, hass);
+  expect(host.header.hass).toBe(hass);
+  expect(editor.hass).toBe(hass);
+});
+it("retains section content when native editing is unavailable", () => {
+  const host = adapter();
+  const section = document.createElement("div");
+  const node = document.createElement("div");
+  node.append(section);
+  const wrapper = { node, section, index: 0, col: 0, footer: false, editor: null };
+  host.nativeFailures.set("hui-section-edit-mode", "unavailable");
+  sectionEditor(wrapper, host, {}, true, true);
+  expect(node.firstChild).toBe(section);
+  expect(wrapper.editor).toBeNull();
 });

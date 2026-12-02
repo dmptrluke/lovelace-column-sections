@@ -12,12 +12,11 @@ import type {
   NativeElement,
   SectionWrapper,
 } from "./ha-types";
-import { requiredElement, iconElement, errorMessage } from "./dom";
+import { requiredElement, errorMessage } from "./dom";
 import {
   activeProfile,
   profileCount,
   resolveLayout,
-  appendPlacedSection,
   moveSection,
   moveInColumns,
   sectionIndex,
@@ -66,7 +65,7 @@ export class Composition extends HTMLElement implements AdapterHost {
   sectionTimer: ReturnType<typeof setTimeout> | undefined;
   nativeSubscription: (() => void) | undefined;
   nativeFailures = new Map<NativeTag, string>();
-  nativeCreateReady = false;
+  connection = 0;
   nativeCreateError = "";
   saving = false;
   creatingSection = false;
@@ -169,6 +168,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     return this.draftSort.active;
   }
   connectedCallback() {
+    this.connection++;
     this.ro.observe(this);
     this.schedule();
     HA.observeNative(this);
@@ -204,9 +204,10 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.schedule();
   }
   set hass(h: HassContext | undefined) {
+    const first = !this._hass;
     this._hass = h;
     HA.setHass(this, h);
-    if (!this.header) this.schedule();
+    if (first) this.schedule();
   }
   get hass() {
     return this._hass;
@@ -267,8 +268,6 @@ export class Composition extends HTMLElement implements AdapterHost {
     return profileCount(this.config, this.profile());
   }
   headerFooter() {
-    const fallback = requiredElement<HTMLElement>(this.root, ".fallback"),
-      box = requiredElement<HTMLElement>(this.root, ".badges");
     const header = HA.chrome(
       "hui-view-header",
       requiredElement<HTMLElement>(this.root, ".header"),
@@ -276,19 +275,8 @@ export class Composition extends HTMLElement implements AdapterHost {
       this,
       this.config.header,
     );
-    if (header) {
-      this.header = header;
-      fallback.hidden = true;
-    } else {
-      this.header?.remove();
-      this.header = null;
-      fallback.hidden = false;
-      requiredElement(fallback, "h1").textContent =
-        this.config.column_layout?.title || this.config.title || "";
-      const keep = new Set<Element>(this._badges);
-      for (const n of [...box.children]) if (!keep.has(n)) n.remove();
-      this._badges.forEach((b, i) => this.place(box, b, i));
-    }
+    if (header !== this.header) this.header?.remove();
+    this.header = header;
     const footer = HA.chrome(
       "hui-view-footer",
       requiredElement<HTMLElement>(this.root, ".native-footer"),
@@ -312,32 +300,13 @@ export class Composition extends HTMLElement implements AdapterHost {
       this.creatingSection ||
       this.drag ||
       this.layoutDraft ||
+      this.nativeCreateError ||
       !HA.canSave(this) ||
       HA.sectionState(this).state !== "ready"
     )
       return;
     const profile = this.profile();
     if (col < 0 || col >= this.count()) return;
-    if (this.nativeCreateError)
-      return this.save((v) =>
-        appendPlacedSection(
-          v,
-          {
-            type: "grid",
-            cards: [
-              {
-                type: "heading",
-                heading:
-                  this._hass?.localize?.(
-                    "ui.panel.lovelace.editor.section.default_section_title",
-                  ) || "New section",
-              },
-            ],
-          },
-          profile,
-          col,
-        ),
-      );
     this.creatingSection = true;
     this.schedule();
     try {
@@ -345,8 +314,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     } catch (e) {
       this.nativeCreateError = errorMessage(e);
       console.warn("Column Sections: native Add section unavailable", e);
-      this.notice.textContent =
-        "Native Add section unavailable. Use Add empty section, or retry native loading in Column layout.";
+      this.notice.textContent = "Native Add section unavailable: " + this.nativeCreateError;
     } finally {
       this.creatingSection = false;
       this.schedule();
@@ -365,22 +333,6 @@ export class Composition extends HTMLElement implements AdapterHost {
         throw Error("Layout changed during move");
       return moveSection(v, profile, { from: index, col, slot });
     });
-  }
-  moveColumn(index: number, col: number, count: number) {
-    const profile = this.profile();
-    const { columns } = resolveLayout(this.config, profile);
-    if (columns.length !== count || !columns[col]) return Promise.resolve(false);
-    return this.move(index, col, columns[col].length, count, undefined, profile);
-  }
-  step(w: SectionWrapper, delta: number) {
-    if (w.footer) return;
-    const profile = this.profile();
-    const { columns } = resolveLayout(this.config, profile);
-    const lane = columns[w.col];
-    if (!lane) return;
-    const i = lane.indexOf(w.index);
-    if (i >= 0 && i + delta >= 0 && i + delta < lane.length)
-      this.move(w.index, w.col, i + delta, columns.length, undefined, profile);
   }
   makeColumn(index: number): ColumnElement {
     const lane = document.createElement("div");
@@ -406,15 +358,6 @@ export class Composition extends HTMLElement implements AdapterHost {
       col: 0,
       footer: false,
       editor: null,
-      controls: null,
-      select: null,
-      fallback: null,
-      sig: null,
-      handle: null,
-      oldTouch: "",
-      oldCursor: "",
-      oldHidden: false,
-      key: null,
     };
   }
   makeAddButton(col: ColumnElement): HTMLButtonElement {
@@ -434,36 +377,6 @@ export class Composition extends HTMLElement implements AdapterHost {
     col.add = add;
     return add;
   }
-  makeSectionControls(w: SectionWrapper) {
-    const controls = document.createElement("div");
-    controls.className = "section-controls";
-    const fallback = document.createElement("button");
-    fallback.type = "button";
-    fallback.className = "drag-fallback handle";
-    fallback.title = "Drag section";
-    fallback.setAttribute("aria-label", "Drag section");
-    const icon = iconElement("mdi:drag");
-    fallback.append(icon);
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", "Section column");
-    Object.assign(w, { controls, select, fallback, sig: null });
-    select.onchange = () => this.moveColumn(w.index, Number(select.value), this.count());
-    controls.append(fallback, select);
-    for (const [name, delta] of [
-      ["Move section up", -1],
-      ["Move section down", 1],
-    ] as const) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.title = name;
-      b.setAttribute("aria-label", name);
-      const i = iconElement(delta < 0 ? "mdi:chevron-up" : "mdi:chevron-down");
-      b.append(i);
-      b.onclick = () => this.step(w, delta);
-      controls.append(b);
-    }
-    w.node.append(controls);
-  }
   unwrapColumn(col: ColumnElement) {
     if (!col.sortable) return;
     const sort = col.sortable;
@@ -478,15 +391,11 @@ export class Composition extends HTMLElement implements AdapterHost {
       col.add?.remove();
       col.add = null;
     }
-    for (const w of this._wrappers.values()) {
-      HA.unwrapSection(w, this);
-      w.controls?.remove();
-      w.controls = w.select = w.fallback = null;
-    }
+    for (const w of this._wrappers.values()) HA.unwrapSection(w, this);
     this.toolbar?.remove();
     this.toolbar = null;
   }
-  updateEditor(count: number, ready: boolean) {
+  updateEditor(ready: boolean) {
     if (!this._edit) {
       this.unmountEditor();
       return;
@@ -500,8 +409,21 @@ export class Composition extends HTMLElement implements AdapterHost {
       this.page.insertBefore(bar, this.grid);
       this.toolbar = bar;
     }
+    const sortable = ready && HA.available(this, "ha-sortable");
+    for (const w of this._wrappers.values()) {
+      w.node.dataset.sectionIndex = String(w.index);
+      HA.itemData(w.node, w.index);
+      HA.sectionEditor(
+        w,
+        this,
+        this.config.sections?.[w.index] || {},
+        ready,
+        sortable && !this.saving,
+      );
+    }
+    const draggable = sortable && HA.available(this, "hui-section-edit-mode");
     for (const col of this._cols) {
-      if (ready && HA.available(this, "ha-sortable")) {
+      if (draggable) {
         try {
           if (!col.sortable)
             col.sortable = this.mainSort.attach(col, col.index, (sort) => {
@@ -521,41 +443,21 @@ export class Composition extends HTMLElement implements AdapterHost {
       const add = col.add ?? this.makeAddButton(col);
       const text = this.creatingSection
         ? "Loading…"
-        : this.nativeCreateError
-          ? "Add empty section"
-          : this._hass?.localize?.("ui.panel.lovelace.editor.section.create_section") ||
-            "Add section";
-      add.disabled = !ready || !!this.creatingSection || !!this.saving;
+        : this._hass?.localize?.("ui.panel.lovelace.editor.section.create_section") ||
+          "Add section";
+      add.disabled =
+        !ready ||
+        this.creatingSection ||
+        this.saving ||
+        !!this.nativeCreateError ||
+        !HA.nativePickerAvailable();
       add.setAttribute("aria-label", text);
-      add.title = text;
+      add.title = this.nativeCreateError || text;
       requiredElement(add, ".add-section-label").textContent = text;
-      add.toggleAttribute("data-fallback", !!this.nativeCreateError || !!this.creatingSection);
+      add.toggleAttribute("data-loading", this.creatingSection);
     }
-    const sortable = ready && HA.available(this, "ha-sortable");
-    if (!sortable) for (const col of this._cols) this.unwrapColumn(col);
-    for (const w of this._wrappers.values()) {
-      if (!w.controls) this.makeSectionControls(w);
-      const { controls, select, fallback } = w;
-      if (!controls || !select || !fallback) continue;
-      w.node.dataset.sectionIndex = String(w.index);
-      HA.itemData(w.node, w.index);
-      HA.sectionEditor(w, this, this.config.sections?.[w.index] || {}, ready);
-      if (w.sig !== String(count)) {
-        select.replaceChildren(
-          ...Array.from({ length: count }, (_, i) => new Option("Column " + (i + 1), String(i))),
-        );
-        w.sig = String(count);
-      }
-      select.value = String(w.col);
-      if (!sortable) {
-        controls.hidden = !!w.footer;
-        fallback.hidden = true;
-        if (w.handle) w.handle.hidden = true;
-      }
-      for (const control of controls.querySelectorAll<HTMLButtonElement | HTMLSelectElement>(
-        "button,select",
-      ))
-        control.disabled = !ready || !!this.saving;
+    if (!draggable || !HA.available(this, "ha-sortable")) {
+      for (const col of this._cols) this.unwrapColumn(col);
     }
   }
   openLayout() {
@@ -584,15 +486,15 @@ export class Composition extends HTMLElement implements AdapterHost {
   renderLayout() {
     return editor.renderLayout.call(this);
   }
-  refreshCompatibility() {
-    return editor.refreshCompatibility.call(this);
+  refreshLayoutControls(ready: boolean) {
+    return editor.refreshLayoutControls.call(this, ready);
   }
   placeSections({ columns, footer }: ResolvedLayout) {
     const count = columns.length;
     const live = new Set(this._sections);
     for (const [s, w] of this._wrappers)
       if (!live.has(s)) {
-        HA.detachHandle(w);
+        HA.unwrapSection(w, this);
         w.node.remove();
         this._wrappers.delete(s);
       }
@@ -625,29 +527,25 @@ export class Composition extends HTMLElement implements AdapterHost {
       col.lane.remove();
     }
   }
-  updateDiagnostics(sectionStatus: ReturnType<typeof HA.sectionState>) {
-    const c = this.config,
-      issues = [];
-    if (sectionStatus.state === "incompatible")
-      issues.push(
-        "Column Sections: native section content is incomplete (" +
-          sectionStatus.detail +
-          "). Layout editing is disabled.",
-      );
-    else if (sectionStatus.state === "loading" && c.sections?.length)
-      issues.push("Loading sections…");
-    if (c.footer?.card && !HA.available(this, "hui-view-footer"))
-      issues.push("Native footer unavailable.");
-    if (c.header?.card && !HA.available(this, "hui-view-header"))
-      issues.push("Native header unavailable.");
-    if (this._edit && sectionStatus.state === "ready") {
+  updateDiagnostics(sectionStatus: ReturnType<typeof HA.sectionState>, ready: boolean) {
+    const issues: string[] = [];
+    if (sectionStatus.state !== "ready") issues.push(sectionStatus.detail);
+    if (this.config.header?.card || this._badges.length) {
+      if (!this.header) issues.push("Native header unavailable.");
+    }
+    if (this.config.footer?.card && !this.nativeFooter) issues.push("Native footer unavailable.");
+    if (this._edit) {
+      if (!ready && sectionStatus.state === "ready")
+        issues.push("Dashboard save context unavailable.");
       if (!HA.available(this, "hui-section-edit-mode"))
-        issues.push("Native section editor unavailable; layout controls remain available.");
-      if (!HA.available(this, "ha-sortable"))
-        issues.push("Drag and drop unavailable; use movement controls.");
+        issues.push("Native section editor unavailable.");
+      if (!HA.available(this, "ha-sortable") || !HA.available(this, "hui-section-edit-mode"))
+        issues.push("Dashboard dragging unavailable. Use Column layout to move sections.");
+      if (this.nativeCreateError) issues.push("Add section unavailable: " + this.nativeCreateError);
+      else if (!HA.nativePickerAvailable())
+        issues.push("Native Add section loading or unavailable.");
     }
     requiredElement(this.root, ".compat-warning").textContent = issues.join(" ");
-    this.refreshCompatibility();
   }
   renderView() {
     const layout = resolveLayout(this.config, this.profile());
@@ -661,7 +559,9 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.placeSections(layout);
     this.headerFooter();
     const status = HA.sectionState(this);
-    this.updateEditor(count, status.state === "ready" && HA.canSave(this));
-    this.updateDiagnostics(status);
+    const ready = status.state === "ready" && HA.canSave(this);
+    this.updateEditor(ready);
+    this.updateDiagnostics(status, ready);
+    this.refreshLayoutControls(ready);
   }
 }

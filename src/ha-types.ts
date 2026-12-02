@@ -35,15 +35,6 @@ export interface SectionWrapper {
   col: number;
   footer: boolean;
   editor: NativeElement | null;
-  controls: HTMLDivElement | null;
-  select: HTMLSelectElement | null;
-  fallback: HTMLButtonElement | null;
-  sig: string | null;
-  handle: HTMLElement | null;
-  oldTouch: string;
-  oldCursor: string;
-  oldHidden: boolean;
-  key: ((event: KeyboardEvent) => void) | null;
 }
 
 export interface SectionHost {
@@ -73,12 +64,9 @@ export interface AdapterHost extends SaveHost, Pick<EventTarget, "dispatchEvent"
   sectionTimer: ReturnType<typeof setTimeout> | undefined;
   nativeSubscription: (() => void) | undefined;
   nativeFailures: Map<NativeTag, string>;
-  nativeCreateReady: boolean;
+  connection: number;
   nativeCreateError: string;
   place(parent: HTMLElement, node: HTMLElement, index: number): void;
-  step(wrapper: SectionWrapper, delta: number): void;
-  count(): number;
-  moveColumn(index: number, col: number, count: number): Promise<boolean>;
 }
 
 export interface SaveContext {

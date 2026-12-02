@@ -2,7 +2,6 @@ export const viewTemplate = `<style>
    :host{display:block;flex:1;min-width:0;--row-height:var(--ha-view-sections-row-height,56px);--row-gap:var(--ha-view-sections-row-gap,24px);--column-gap:var(--ha-view-sections-column-gap,32px);--column-max-width:var(--ha-view-sections-column-max-width,500px);--column-min-width:var(--ha-view-sections-column-min-width,320px)}
    .wrapper{box-sizing:content-box;max-width:calc(var(--count, 1) * var(--column-max-width) + (var(--count, 1) - 1) * var(--column-gap));padding:0 var(--column-gap);margin:0 auto}
    hui-view-header{display:block;padding-top:var(--row-gap)}hui-view-footer{display:block}
-   .fallback{padding-top:var(--row-gap)}.fallback h1{font-size:var(--ha-font-size-2xl,24px);font-weight:400;margin:0 0 12px}.badges{display:flex;gap:8px;flex-wrap:wrap}
    .columns{display:grid;grid-template-columns:repeat(var(--count,1),minmax(0,1fr));gap:var(--column-gap);align-items:start;padding:var(--row-gap) 0}
    .column{display:flex;flex-direction:column;gap:var(--section-gap,24px);min-width:0}
    :host([editing]) .columns{align-items:stretch}
@@ -13,9 +12,6 @@ export const viewTemplate = `<style>
    :host([sorting]) .column{min-height:100px}
    .section.sortable-ghost{box-shadow:0 0 0 2px var(--primary-color);background:rgba(var(--rgb-primary-color),.25);opacity:.4}
    .section.sortable-drag{background:var(--card-background-color);box-shadow:0 4px 8px #00000026;cursor:grabbing}
-   .drag-fallback{touch-action:none;cursor:grab}
-   .section-controls button{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:5px;min-width:32px;min-height:32px}
-   .section-controls button ha-icon{--mdc-icon-size:20px}
    .layout-toolbar{display:none;justify-content:flex-end;margin-top:8px}
    :host([editing]) .layout-toolbar{display:flex}
    .layout-action{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:20px;padding:10px 16px;font:inherit;cursor:pointer;background:var(--secondary-background-color);color:var(--primary-text-color)}
@@ -58,13 +54,11 @@ export const viewTemplate = `<style>
    .column-add:focus{border:2px solid var(--primary-color)}
    .column-add:disabled{cursor:default;opacity:.5}
    .column-add .add-section-label{display:none}
-   .column-add[data-fallback] .add-section-label{display:block;font:inherit;color:var(--primary-text-color)}
-   .column-add[data-fallback] ha-svg-icon{display:none}
+   .column-add[data-loading] .add-section-label{display:block;font:inherit;color:var(--primary-text-color)}
+   .column-add[data-loading] ha-svg-icon{display:none}
    .section{min-width:0;border-radius:var(--ha-section-border-radius,var(--ha-border-radius-xl,16px))}
    .section:has(hui-section[hidden]){display:none}
-   .section-controls{display:none;align-items:center;gap:8px;padding:4px 0}.section-controls select{font:inherit;color:var(--primary-text-color);background:var(--card-background-color);border:1px solid var(--divider-color);border-radius:8px;padding:5px}
-   :host([editing]) .section-controls{display:flex}
    .footer{min-width:0}.notice{color:var(--secondary-text-color);font-size:12px}.notice:empty{display:none}
    [hidden]{display:none!important}
    @media(max-width:600px){:host{--column-gap:var(--ha-view-sections-narrow-column-gap,8px)}}
-   </style><main class="wrapper"><div class="header"></div><div class="fallback"><h1></h1><div class="badges"></div></div><div class="notice" role="status"></div><div class="compat-warning" role="status"></div><div class="columns"></div><div class="native-footer"></div><div class="footer"></div></main>`;
+   </style><main class="wrapper"><div class="header"></div><div class="notice" role="status"></div><div class="compat-warning" role="status"></div><div class="columns"></div><div class="native-footer"></div><div class="footer"></div></main>`;

@@ -25,23 +25,12 @@ export function openLayout(this: Composition) {
   dialog.className = "layout-dialog";
   dialog.setAttribute("aria-labelledby", "column-layout-title");
   dialog.innerHTML =
-    '<div class="layout-head"><h2 id="column-layout-title">Column layout</h2><button type="button" class="layout-icon layout-close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="layout-body"><div class="layout-tabs" role="group" aria-label="Responsive layout"></div><div class="layout-summary"><span class="layout-hint"></span><label class="layout-count">Columns <select aria-label="Column count"></select></label></div><div class="layout-board"></div><div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div><div class="layout-error" role="alert"></div><details class="compat-report"><summary>Frontend compatibility</summary><dl></dl><div class="compat-actions"><button type="button" class="layout-action compat-retry">Retry native loading</button><button type="button" class="layout-action compat-copy">Copy diagnostics</button></div><div class="compat-feedback" role="status"></div></details></div><div class="layout-actions"><button type="button" class="layout-action layout-cancel">Cancel</button><button type="button" class="layout-action primary layout-save">Save</button></div>';
+    '<div class="layout-head"><h2 id="column-layout-title">Column layout</h2><button type="button" class="layout-icon layout-close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="layout-body"><div class="layout-tabs" role="group" aria-label="Responsive layout"></div><div class="layout-summary"><span class="layout-hint"></span><label class="layout-count">Columns <select aria-label="Column count"></select></label></div><div class="layout-board"></div><div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div><div class="layout-error" role="alert"></div><div class="layout-status" role="status"></div></div><div class="layout-actions"><button type="button" class="layout-action layout-cancel">Cancel</button><button type="button" class="layout-action primary layout-save">Save</button></div>';
   this.layoutDialog = dialog;
   this.root.append(dialog);
   requiredElement<HTMLButtonElement>(dialog, ".layout-close").onclick = () => this.closeLayout();
   requiredElement<HTMLButtonElement>(dialog, ".layout-cancel").onclick = () => this.closeLayout();
   requiredElement<HTMLButtonElement>(dialog, ".layout-save").onclick = () => this.saveLayout();
-  requiredElement<HTMLButtonElement>(dialog, ".compat-retry").onclick = () => HA.retryNative(this);
-  requiredElement<HTMLButtonElement>(dialog, ".compat-copy").onclick = async () => {
-    const feedback = requiredElement(dialog, ".compat-feedback");
-    try {
-      await navigator.clipboard.writeText(JSON.stringify(HA.capabilities(this), null, 2));
-      feedback.textContent = "Diagnostics copied.";
-    } catch (e) {
-      feedback.textContent = "Clipboard unavailable.";
-      console.info("Column Sections compatibility", HA.capabilities(this));
-    }
-  };
   dialog.addEventListener("cancel", (e) => {
     e.preventDefault();
     this.closeLayout();
@@ -211,8 +200,6 @@ export function renderLayout(this: Composition) {
     );
     const list = document.createElement("div");
     list.className = "layout-list";
-    const sort = this.draftSort.attach(list, col);
-    this.draftSort.enable(sort, true);
     lane.forEach((index, slot) => {
       const item = document.createElement("div");
       item.className = "layout-item";
@@ -259,53 +246,45 @@ export function renderLayout(this: Composition) {
       item.append(top, controls);
       list.append(item);
     });
-    panel.append(header, sort);
+    panel.append(header, list);
     board.append(panel);
   });
-  this.refreshCompatibility();
+  this.refreshLayoutControls(HA.sectionState(this).state === "ready" && HA.canSave(this));
 }
-export function refreshCompatibility(this: Composition) {
-  const d = this.layoutDialog;
-  if (!d) return;
-  const report = HA.capabilities(this),
-    dl = requiredElement(d, ".compat-report dl");
-  const rows: [string, { state: string; detail: string }][] = [
-    ["Native component loading", report.loader],
-    ["Section elements", report.sections],
-    ["Header", report.components["hui-view-header"]],
-    ["Footer", report.components["hui-view-footer"]],
-    ["Section editor", report.components["hui-section-edit-mode"]],
-    ["Native sortable", report.components["ha-sortable"]],
-    ["Native Add section", report.sectionCreation],
-    ["Configuration persistence", report.persistence],
-  ];
-  dl.replaceChildren();
-  for (const [name, cap] of rows) {
-    const label = document.createElement("dt"),
-      value = document.createElement("dd");
-    label.textContent = name;
-    value.textContent =
-      cap.state === "ready" ? "Available" : cap.state[0].toUpperCase() + cap.state.slice(1);
-    value.dataset.state = cap.state;
-    dl.append(label, value);
-    if (cap.state !== "ready") {
-      const detail = document.createElement("dd");
-      detail.className = "compat-detail";
-      detail.textContent = cap.detail;
-      dl.append(detail);
+export function refreshLayoutControls(this: Composition, ready: boolean) {
+  const dialog = this.layoutDialog;
+  if (!dialog) return;
+  if (!this.layoutDrag) {
+    for (const [col, panel] of [
+      ...dialog.querySelectorAll<HTMLElement>(".layout-lane"),
+    ].entries()) {
+      const list = requiredElement<HTMLElement>(panel, ".layout-list");
+      const mounted = list.parentElement as HTMLElement;
+      if (mounted === panel && HA.available(this, "ha-sortable")) {
+        try {
+          panel.append(this.draftSort.attach(list, col));
+        } catch (error) {
+          HA.reportFailure(this, "ha-sortable", error);
+          panel.append(list);
+        }
+      }
+    }
+    for (const sort of this.draftSort.lists.keys()) this.draftSort.enable(sort, !this.layoutSaving);
+    if (!HA.available(this, "ha-sortable")) {
+      for (const [sort, entry] of this.draftSort.lists) {
+        sort.parentElement?.insertBefore(entry.list, sort);
+        this.draftSort.detach(sort);
+        sort.remove();
+      }
     }
   }
-  requiredElement<HTMLButtonElement>(d, ".compat-retry").disabled =
-    report.loader.state === "loading" ||
-    (report.loader.state === "ready" &&
-      !this.nativeCreateError &&
-      Object.values(report.components).every((component) => component.state === "ready"));
-  requiredElement<HTMLButtonElement>(d, ".layout-save").disabled =
-    !!this.layoutSaving ||
-    report.sections.state !== "ready" ||
-    report.persistence.state !== "ready";
-  for (const handle of d.querySelectorAll<HTMLElement>(".layout-handle"))
-    handle.hidden = report.components["ha-sortable"].state !== "ready";
-  if (!this.layoutDrag)
-    for (const sort of this.draftSort.lists.keys()) this.draftSort.enable(sort, !this.layoutSaving);
+  const sortable = HA.available(this, "ha-sortable");
+  requiredElement(dialog, ".layout-status").textContent = !ready
+    ? "Layout saving unavailable: dashboard context or section content is incomplete."
+    : sortable
+      ? ""
+      : "Drag and drop unavailable. Use the arrow controls.";
+  requiredElement<HTMLButtonElement>(dialog, ".layout-save").disabled = this.layoutSaving || !ready;
+  for (const handle of dialog.querySelectorAll<HTMLElement>(".layout-handle"))
+    handle.hidden = !sortable;
 }

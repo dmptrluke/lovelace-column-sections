@@ -1,13 +1,11 @@
 import {
-  status,
-  nativeTags,
+  available as nativeAvailable,
   withTimeout,
   loadNativeSections,
-  loaderStatus,
-  resetNativeChecks,
+  nativePickerAvailable,
   subscribeNative,
 } from "./native-components";
-import type { NativeTag, Capability } from "./native-components";
+import type { NativeTag } from "./native-components";
 import { appendPlacedSection, profileCount } from "./layout";
 import { errorMessage } from "./dom";
 import type { Profile, SectionConfig, ViewConfig, ViewChange } from "./types";
@@ -24,8 +22,22 @@ import type {
   ConfigPath,
   CreateSectionDialog,
 } from "./ha-types";
+// Dashboard configuration consists of JSON values; mapping key order is immaterial.
 function sameConfig(a: unknown, b: unknown): boolean {
-  return a === b || JSON.stringify(a) === JSON.stringify(b);
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b))
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((value, index) => sameConfig(value, b[index]))
+    );
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && sameConfig(a[key], b[key]))
+  );
 }
 
 function sectionState(host: SectionHost): {
@@ -83,40 +95,17 @@ function getSaveContext(host: SaveHost): SaveContext | undefined {
 }
 const canSave = (host: SaveHost) => !!getSaveContext(host);
 
-function componentStatus(host: AdapterHost, tag: NativeTag): Capability {
-  const failure = host.nativeFailures.get(tag);
-  return failure ? { state: "incompatible", detail: failure } : status(tag);
-}
 const available = (host: AdapterHost, tag: NativeTag) =>
-  componentStatus(host, tag).state === "ready";
+  !host.nativeFailures.has(tag) && nativeAvailable(tag);
 
 function reportFailure(host: AdapterHost, tag: NativeTag, error: unknown) {
+  if (host.nativeFailures.has(tag)) return;
   const detail = errorMessage(error);
-  if (!host.nativeFailures.has(tag)) console.warn("Column Sections: " + tag, detail);
+  console.warn("Column Sections: " + tag, detail);
   host.nativeFailures.set(tag, detail);
+  host.schedule();
 }
 
-function capabilities(host: AdapterHost) {
-  return {
-    loader: loaderStatus(),
-    sections: sectionState(host),
-    components: Object.fromEntries(nativeTags.map((tag) => [tag, componentStatus(host, tag)])),
-    sectionCreation: {
-      state: host.nativeCreateError ? "failed" : host.nativeCreateReady ? "ready" : "untested",
-      detail:
-        host.nativeCreateError ||
-        (host.nativeCreateReady
-          ? "Native picker opened successfully"
-          : "Checked when Add section is opened"),
-    },
-    persistence: {
-      state: canSave(host) ? "ready" : "missing",
-      detail: canSave(host)
-        ? "Dashboard save interface available"
-        : "Dashboard context unavailable",
-    },
-  };
-}
 function watchSections(host: AdapterHost) {
   clearTimeout(host.sectionTimer);
   host.sectionWaitExpired = false;
@@ -138,6 +127,7 @@ const context = (el: NativeElement, host: AdapterHost, config: unknown) =>
 interface UpdateObservation {
   promise: PromiseLike<unknown>;
   onUpdate?: () => void;
+  connection: number;
 }
 const watchedUpdates = new WeakMap<NativeElement, UpdateObservation>();
 
@@ -145,13 +135,17 @@ function watchUpdate(el: NativeElement, host: AdapterHost, tag: NativeTag, onUpd
   const promise = el.updateComplete;
   if (!promise) return;
   const current = watchedUpdates.get(el);
-  if (current?.promise === promise) {
+  if (current?.promise === promise && current.connection === host.connection) {
     if (onUpdate) current.onUpdate = onUpdate;
     return;
   }
-  const observation: UpdateObservation = { promise, onUpdate };
+  const observation: UpdateObservation = { promise, onUpdate, connection: host.connection };
   watchedUpdates.set(el, observation);
-  const active = () => el.isConnected && host.isConnected && watchedUpdates.get(el) === observation;
+  const active = () =>
+    el.isConnected &&
+    host.isConnected &&
+    host.connection === observation.connection &&
+    watchedUpdates.get(el) === observation;
   void Promise.resolve(promise)
     .then(() => {
       if (active()) observation.onUpdate?.();
@@ -159,7 +153,6 @@ function watchUpdate(el: NativeElement, host: AdapterHost, tag: NativeTag, onUpd
     .catch((error) => {
       if (active()) {
         reportFailure(host, tag, error);
-        host.schedule();
       }
     });
 }
@@ -185,68 +178,24 @@ function chrome(
     return null;
   }
 }
-function detachHandle(w: SectionWrapper) {
-  if (!w.handle) return;
-  w.handle.style.touchAction = w.oldTouch;
-  w.handle.style.cursor = w.oldCursor;
-  w.handle.hidden = w.oldHidden;
-  if (w.key) w.handle.removeEventListener("keydown", w.key);
-  w.handle = null;
-  w.key = null;
-}
-function bindHandle(w: SectionWrapper, host: AdapterHost) {
+function bindHandle(w: SectionWrapper, host: AdapterHost, draggable: boolean) {
   const editor = w.editor;
   if (!editor) return;
   const apply = () => {
-    if (w.editor !== editor || !host.isConnected || !host._edit || !w.controls || !w.fallback)
-      return;
-    const sortable =
-      available(host, "ha-sortable") && sectionState(host).state === "ready" && canSave(host);
-
-    const h =
+    if (w.editor !== editor) return;
+    const handle =
       editor.shadowRoot?.querySelector<HTMLElement>(".handle") ||
       editor.querySelector<HTMLElement>(":scope > .handle");
-    if (!h) {
-      detachHandle(w);
-      w.fallback.hidden = !!w.footer || !sortable;
-      w.controls.hidden = !!w.footer;
-      return;
+    if (handle) {
+      handle.hidden = w.footer || !draggable;
+      handle.style.touchAction = "none";
     }
-    if (w.handle !== h) {
-      detachHandle(w);
-      w.handle = h;
-      w.oldTouch = h.style.touchAction;
-      w.oldCursor = h.style.cursor;
-      w.oldHidden = h.hidden;
-      w.key = (e) => {
-        if (w.footer) return;
-        if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-          e.preventDefault();
-          e.stopPropagation();
-          host.step(w, e.key === "ArrowUp" ? -1 : 1);
-        } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-          const col = w.col + (e.key === "ArrowLeft" ? -1 : 1);
-          if (col >= 0 && col < host.count()) {
-            e.preventDefault();
-            e.stopPropagation();
-            host.moveColumn(w.index, col, host.count());
-          }
-        }
-      };
-      h.addEventListener("keydown", w.key);
-    }
-    h.hidden = !!w.footer || !sortable;
-    h.style.touchAction = "none";
-    h.style.cursor = w.footer ? "default" : "grab";
-    w.fallback.hidden = true;
-    w.controls.hidden = !!w.footer || sortable;
   };
   apply();
   watchUpdate(editor, host, "hui-section-edit-mode", apply);
 }
 function unwrapSection(w: SectionWrapper, host: AdapterHost) {
   if (!w.editor) return;
-  detachHandle(w);
   watchedUpdates.delete(w.editor);
   host.place(w.node, w.section, 0);
   w.editor.remove();
@@ -257,8 +206,8 @@ function sectionEditor(
   host: AdapterHost,
   config: SectionConfig,
   ready: boolean,
+  draggable: boolean,
 ) {
-  if (!w.controls || !w.fallback) return;
   if (
     ready &&
     available(host, "hui-section-edit-mode") &&
@@ -267,9 +216,7 @@ function sectionEditor(
     host._lovelace
   ) {
     try {
-      if (!w.editor) {
-        w.editor = document.createElement("hui-section-edit-mode");
-      }
+      w.editor ??= document.createElement("hui-section-edit-mode");
       Object.assign(w.editor, {
         hass: host._hass,
         lovelace: host._lovelace,
@@ -277,18 +224,16 @@ function sectionEditor(
         isStrategy: !!config.strategy,
       });
       if (w.editor.parentElement !== w.node) {
-        w.node.insertBefore(w.editor, w.controls);
+        w.node.append(w.editor);
         host.place(w.editor, w.section, 0);
       }
-      bindHandle(w, host);
+      bindHandle(w, host, draggable);
       return;
-    } catch (e) {
-      reportFailure(host, "hui-section-edit-mode", e);
+    } catch (error) {
+      reportFailure(host, "hui-section-edit-mode", error);
     }
   }
   unwrapSection(w, host);
-  w.controls.hidden = !!w.footer;
-  w.fallback.hidden = !!w.footer || !ready || !available(host, "ha-sortable");
 }
 async function updateView(host: SaveHost, change: ViewChange): Promise<boolean> {
   const context = getSaveContext(host);
@@ -328,15 +273,11 @@ function setHass(host: AdapterHost, hass: HassContext | undefined) {
       watchUpdate(el, host, tag);
     } catch (error) {
       reportFailure(host, tag, error);
-      host.schedule();
     }
   };
   update(host.header, "hui-view-header");
   update(host.nativeFooter, "hui-view-footer");
-  for (const wrapper of host._wrappers.values()) {
-    update(wrapper.editor, "hui-section-edit-mode");
-    bindHandle(wrapper, host);
-  }
+  for (const wrapper of host._wrappers.values()) update(wrapper.editor, "hui-section-edit-mode");
 }
 function itemData(el: HTMLElement, index: number) {
   Object.assign(el, { sortableData: index });
@@ -345,14 +286,6 @@ function observeNative(host: AdapterHost) {
   host.nativeSubscription ??= subscribeNative(() => host.schedule());
   void loadNativeSections();
   watchSections(host);
-}
-function retryNative(host: AdapterHost) {
-  resetNativeChecks();
-  host.nativeFailures.clear();
-  host.nativeCreateError = "";
-  host.nativeCreateReady = false;
-  observeNative(host);
-  host.schedule();
 }
 function isConfigPath(value: unknown): value is ConfigPath {
   return (
@@ -400,12 +333,12 @@ function sectionAppendFromDialog(
     originalView = readView(proposedBase, path);
   if (!originalView) throw Error("Unexpected native section save");
   originalView.sections.pop();
-  if (JSON.stringify(proposedBase) !== JSON.stringify(base))
+  if (!sameConfig(proposedBase, base))
     throw Error("Native dialog attempted changes outside the new section");
   return structuredClone(after.sections[after.sections.length - 1]);
 }
 interface CreationContext extends SaveContext {
-  connection: AdapterHost["nativeSubscription"];
+  connection: number;
 }
 
 function captureCreationContext(host: AdapterHost): CreationContext | undefined {
@@ -415,7 +348,7 @@ function captureCreationContext(host: AdapterHost): CreationContext | undefined 
     ...context,
     path: context.path.slice(),
     view: structuredClone(context.view),
-    connection: host.nativeSubscription,
+    connection: host.connection,
   };
 }
 
@@ -424,7 +357,7 @@ function currentCreationContext(host: AdapterHost, original: CreationContext): b
   return (
     !!current &&
     host.isConnected &&
-    host.nativeSubscription === original.connection &&
+    host.connection === original.connection &&
     host._edit &&
     !host.saving &&
     current.lovelace.urlPath === original.lovelace.urlPath &&
@@ -435,8 +368,12 @@ function currentCreationContext(host: AdapterHost, original: CreationContext): b
   );
 }
 
-function createSectionLovelace(host: AdapterHost, profile: Profile, col: number): LovelaceContext {
-  const original = captureCreationContext(host);
+function createSectionLovelace(
+  host: AdapterHost,
+  profile: Profile,
+  col: number,
+  original = captureCreationContext(host),
+): LovelaceContext {
   if (!original) throw Error("Dashboard context unavailable");
   const base = structuredClone(original.config);
   let used = false;
@@ -496,7 +433,7 @@ async function openNativeSection(
   await loadNativeSections();
   if (!currentCreationContext(host, original)) return false;
   if (!customElements.get("hui-sections-view")) throw Error("Stock Sections view unavailable");
-  const bridge = createSectionLovelace(host, profile, col);
+  const bridge = createSectionLovelace(host, profile, col, original);
   const stock: NativeElement = document.createElement("hui-sections-view");
   if (typeof stock._createSection !== "function")
     throw Error("Native Add section entry point unavailable");
@@ -524,23 +461,19 @@ async function openNativeSection(
     throw Error("Native Add section dialog did not register");
   if (!currentCreationContext(host, original)) return false;
   host.dispatchEvent(new CustomEvent("show-dialog", { detail, bubbles: true, composed: true }));
-  host.nativeCreateReady = true;
-  host.nativeCreateError = "";
+
   return true;
 }
 export {
   available,
-  loadNativeSections,
+  nativePickerAvailable,
   observeNative,
   stopObserving,
-  retryNative,
   watchSections,
   sectionState,
-  capabilities,
   canSave,
   getSaveContext,
   chrome,
-  detachHandle,
   unwrapSection,
   sectionEditor,
   updateView,

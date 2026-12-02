@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, it, expect, vi } from "vitest";
 import { ConnectedSort } from "../src/connected-sort";
-import { resetNativeChecks } from "../src/native-components";
 class FakeSortable extends HTMLElement {
   disabled = true;
   group = "";
@@ -13,7 +12,6 @@ class FakeSortable extends HTMLElement {
 beforeAll(() => customElements.define("ha-sortable", FakeSortable));
 afterEach(() => {
   document.body.replaceChildren();
-  resetNativeChecks();
 });
 function setup() {
   let valid = true;
