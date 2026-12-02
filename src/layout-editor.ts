@@ -1,274 +1,373 @@
 import * as HA from "./ha-adapter";
-import { identify } from "./connected-sort";
+import { ConnectedSort, identify } from "./connected-sort";
 import { createDraft, changeColumnCount, applyDraft, moveInColumns, removeColumn } from "./layout";
 import { profiles, limits } from "./types";
-import type { Composition } from "./column-sections";
-import { requiredElement, iconElement } from "./dom";
-export function openLayout(this: Composition) {
-  if (
-    !this.config ||
-    !this._edit ||
-    this.saving ||
-    this.creatingSection ||
-    this.layoutSaving ||
-    this.drag ||
-    this.layoutDraft
-  )
-    return;
-  this.layoutDraft = createDraft(this.config);
-  this.layoutProfile = this.profile();
-  this.layoutSnapshot = JSON.stringify({
-    sections: this.config.sections,
-    column_layout: this.config.column_layout,
-    max_columns: this.config.max_columns,
-  });
-  this.layoutOriginal = JSON.stringify(this.layoutDraft);
-  const dialog = document.createElement("dialog");
-  dialog.className = "layout-dialog";
-  dialog.setAttribute("aria-labelledby", "column-layout-title");
-  dialog.innerHTML =
-    '<div class="layout-head"><h2 id="column-layout-title">Column layout</h2><button type="button" class="layout-icon layout-close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="layout-body"><div class="layout-tabs" role="group" aria-label="Responsive layout"></div><div class="layout-summary"><span class="layout-hint"></span><label class="layout-count">Columns <select aria-label="Column count"></select></label></div><div class="layout-board"></div><div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div><div class="layout-error" role="alert"></div><div class="layout-status" role="status"></div></div><div class="layout-actions"><button type="button" class="layout-action layout-cancel">Cancel</button><button type="button" class="layout-action primary layout-save">Save</button></div>';
-  this.layoutDialog = dialog;
-  this.root.append(dialog);
-  requiredElement<HTMLButtonElement>(dialog, ".layout-close").onclick = () => this.closeLayout();
-  requiredElement<HTMLButtonElement>(dialog, ".layout-cancel").onclick = () => this.closeLayout();
-  requiredElement<HTMLButtonElement>(dialog, ".layout-save").onclick = () => this.saveLayout();
-  dialog.addEventListener("cancel", (e) => {
-    e.preventDefault();
-    this.closeLayout();
-  });
-  const count = requiredElement<HTMLSelectElement>(dialog, ".layout-count select");
-  count.onchange = () => {
-    if (!this.layoutDraft || this.layoutDialog !== dialog || this.layoutDrag || this.layoutSaving)
+import type { Profile, Draft, Lanes, SectionMove } from "./types";
+import type { SaveHost, NativeHost, SaveContext } from "./ha-types";
+import { requiredElement, iconElement, errorMessage } from "./dom";
+
+type EditorHost = SaveHost & NativeHost;
+interface DraftSortState {
+  profile: Profile;
+  lanes: Lanes;
+}
+
+export class LayoutEditor {
+  private readonly dialog = document.createElement("dialog");
+  private readonly draft: Draft;
+  private readonly original: Draft;
+  private readonly sort: ConnectedSort<DraftSortState>;
+  private readonly count: HTMLSelectElement;
+  private readonly board: HTMLElement;
+  private readonly tabs: HTMLButtonElement[];
+  private saving = false;
+  private disposed = false;
+
+  constructor(
+    private readonly host: EditorHost,
+    private readonly target: SaveContext,
+    private profile: Profile,
+    group: string,
+    private readonly onClose: () => void,
+  ) {
+    this.original = createDraft(target.view);
+    this.draft = structuredClone(this.original);
+    this.sort = new ConnectedSort<DraftSortState>({
+      group,
+      available: () => HA.available(host, "ha-sortable"),
+      onFailure: (error) => HA.reportFailure(host, "ha-sortable", error),
+      itemSelector: ".layout-item",
+      handleSelector: ".layout-handle",
+      snapshot: () =>
+        this.canInteract() && this.baselineMatches()
+          ? { profile: this.profile, lanes: this.lanes.map((lane) => lane.slice()) }
+          : null,
+      valid: (state) =>
+        !this.disposed &&
+        !this.saving &&
+        host._edit &&
+        HA.currentTarget(host, target) &&
+        this.baselineMatches() &&
+        state.profile === this.profile &&
+        HA.sameConfig(state.lanes, this.lanes),
+      onStart: () => {
+        this.saveButton.disabled = true;
+      },
+      onEnd: (move, _state, invalid) => {
+        if (this.disposed) return;
+        if (invalid || (move && moveInColumns(this.lanes, move))) this.renderBoard();
+        else this.refresh();
+      },
+    });
+    const dialog = this.dialog;
+    dialog.className = "layout-dialog";
+    dialog.setAttribute("aria-labelledby", "column-layout-title");
+    dialog.innerHTML =
+      '<div class="layout-head"><h2 id="column-layout-title">Column layout</h2><button type="button" class="layout-icon layout-close" aria-label="Close"><ha-icon icon="mdi:close"></ha-icon></button></div><div class="layout-body"><div class="layout-tabs" role="group" aria-label="Responsive layout"></div><div class="layout-summary"><span class="layout-hint"></span><label class="layout-count">Columns <select aria-label="Column count"></select></label></div><div class="layout-board"></div><div class="layout-hint">Drag sections between columns or use the arrow controls. Removing a column keeps all of its sections.</div><div class="layout-error" role="alert"></div><div class="layout-status" role="status"></div></div><div class="layout-actions"><button type="button" class="layout-action layout-cancel">Cancel</button><button type="button" class="layout-action primary layout-save">Save</button></div>';
+    for (const selector of [".layout-close", ".layout-cancel"])
+      requiredElement<HTMLButtonElement>(dialog, selector).onclick = () => this.requestClose();
+    this.saveButton.onclick = () => void this.save();
+    dialog.addEventListener("cancel", (event) => {
+      event.preventDefault();
+      this.requestClose();
+    });
+    dialog.addEventListener("close", () => this.dispose());
+    this.count = requiredElement<HTMLSelectElement>(dialog, ".layout-count select");
+    this.board = requiredElement(dialog, ".layout-board");
+    this.tabs = profiles.map((profile) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = profile[0].toUpperCase() + profile.slice(1);
+      button.onclick = () => {
+        if (!this.canInteract() || this.profile === profile) return;
+        this.profile = profile;
+        this.renderProfile();
+      };
+      return button;
+    });
+    requiredElement(dialog, ".layout-tabs").append(...this.tabs);
+    this.count.onchange = () => {
+      if (!this.canInteract()) return;
+      this.draft[this.profile] = changeColumnCount(
+        this.lanes,
+        this.profile,
+        Number(this.count.value),
+      );
+      this.renderBoard();
+    };
+  }
+
+  open(root: ShadowRoot) {
+    root.append(this.dialog);
+    try {
+      this.renderProfile();
+      this.dialog.showModal();
+    } catch (error) {
+      this.dispose();
+      this.host.notice.textContent = "Column layout unavailable: " + errorMessage(error);
+    }
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.sort.clear();
+    if (this.dialog.open) this.dialog.close();
+    this.dialog.remove();
+    this.onClose();
+  }
+
+  private requestClose() {
+    if (!this.saving && !this.sort.active) this.dispose();
+  }
+
+  private get lanes() {
+    return this.draft[this.profile];
+  }
+  private get saveButton() {
+    return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
+  }
+  private canInteract() {
+    return !this.disposed && !this.saving && !this.sort.active;
+  }
+  private baselineMatches() {
+    return HA.sameConfig(this.host.config, this.target.view);
+  }
+  private targetReady() {
+    return (
+      HA.currentTarget(this.host, this.target) &&
+      this.host._edit &&
+      HA.sectionState(this.host).ready &&
+      HA.canSave(this.host)
+    );
+  }
+
+  private async save() {
+    if (!this.canInteract() || this.host.saving || !this.targetReady() || !this.baselineMatches()) {
+      this.refresh();
       return;
-    this.layoutDraft[this.layoutProfile] = changeColumnCount(
-      this.layoutDraft[this.layoutProfile],
-      this.layoutProfile,
-      Number(count.value),
+    }
+    if (HA.sameConfig(this.draft, this.original)) {
+      this.dispose();
+      return;
+    }
+    this.saving = true;
+    this.refresh();
+    const ok = await HA.updateView(this.host, (view) => {
+      if (!HA.currentTarget(this.host, this.target) || !HA.sameConfig(view, this.target.view))
+        throw Error("Dashboard changed; close and reopen the layout editor.");
+      return applyDraft(view, this.draft);
+    });
+    if (this.disposed) return;
+    this.saving = false;
+    if (ok) this.dispose();
+    else {
+      requiredElement(this.dialog, ".layout-error").textContent =
+        this.host.notice.textContent || "Could not save layout.";
+      this.refresh();
+    }
+  }
+
+  private renderProfile() {
+    this.tabs.forEach((button, index) =>
+      button.setAttribute("aria-pressed", String(profiles[index] === this.profile)),
     );
-    this.renderLayout();
-  };
-  this.renderLayout();
-  dialog.showModal();
-  this.schedule();
-}
-export function closeLayout(this: Composition, force = false) {
-  if ((this.layoutSaving || this.layoutDrag) && !force) return;
-  const dialog = this.layoutDialog;
-  this.layoutDraft = null;
-  this.draftSort.clear();
-  this.layoutDialog = null;
-  if (dialog) {
-    if (dialog.open) dialog.close();
-    dialog.remove();
-  }
-  this.schedule();
-}
-export async function saveLayout(this: Composition) {
-  if (!this.layoutDraft || !this.layoutDialog || this.layoutDrag || this.layoutSaving) return;
-  const dialog = this.layoutDialog,
-    draft = structuredClone(this.layoutDraft),
-    snapshot = this.layoutSnapshot;
-  if (JSON.stringify(draft) === this.layoutOriginal) {
-    this.closeLayout();
-    return;
-  }
-  this.layoutSaving = true;
-  requiredElement<HTMLButtonElement>(dialog, ".layout-save").disabled = true;
-  const ok = await this.save((v) => {
-    if (
-      JSON.stringify({
-        sections: v.sections,
-        column_layout: v.column_layout,
-        max_columns: v.max_columns,
-      }) !== snapshot
-    )
-      throw Error("Dashboard changed; close and reopen the layout editor.");
-    return applyDraft(v, draft);
-  });
-  this.layoutSaving = false;
-  if (ok) this.closeLayout();
-  else if (this.layoutDialog === dialog) {
-    requiredElement(dialog, ".layout-error").textContent =
-      this.notice.textContent || "Could not save layout.";
-    requiredElement<HTMLButtonElement>(dialog, ".layout-save").disabled = false;
-  }
-}
-export function layoutButton(
-  this: Composition,
-  icon: string,
-  label: string,
-  action: () => void,
-  disabled = false,
-) {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = "layout-icon";
-  b.title = label;
-  b.setAttribute("aria-label", label);
-  b.disabled = disabled;
-  const i = iconElement(icon);
-  b.append(i);
-  b.onclick = () => {
-    if (!this.layoutDrag && !this.layoutSaving) action();
-  };
-  return b;
-}
-export function layoutMove(this: Composition, index: number, col: number, slot: number) {
-  if (
-    this.layoutDraft &&
-    moveInColumns(this.layoutDraft[this.layoutProfile], { from: index, col, slot })
-  )
-    this.renderLayout();
-}
-export function layoutLabel(this: Composition, index: number) {
-  const s = this.config.sections[index];
-  const heading = s?.cards?.find((c) => c.type === "heading" && c.heading)?.heading;
-  return heading || s?.title || s?.strategy?.type || "Section " + (index + 1);
-}
-export function renderLayout(this: Composition) {
-  if (!this.layoutDraft || !this.layoutDialog || this.layoutDrag) return;
-  const dialog = this.layoutDialog,
-    p = this.layoutProfile,
-    draft = this.layoutDraft,
-    lanes = draft[p],
-    tabs = requiredElement(dialog, ".layout-tabs"),
-    board = requiredElement<HTMLElement>(dialog, ".layout-board"),
-    count = requiredElement<HTMLSelectElement>(dialog, ".layout-count select");
-  tabs.replaceChildren();
-  for (const profile of profiles) {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = profile[0].toUpperCase() + profile.slice(1);
-    b.setAttribute("aria-pressed", String(p === profile));
-    b.onclick = () => {
-      if (!this.layoutDrag && !this.layoutSaving) {
-        this.layoutProfile = profile;
-        this.renderLayout();
-      }
-    };
-    tabs.append(b);
-  }
-  count.replaceChildren(
-    ...Array.from({ length: limits[p] }, (_, i) => new Option(String(i + 1), String(i + 1))),
-  );
-  count.value = String(lanes.length);
-  count.disabled = limits[p] === 1;
-  requiredElement(dialog, ".layout-hint").textContent =
-    p === "mobile"
-      ? "Single-column reading order"
-      : p === "tablet"
-        ? "Medium-width layout"
-        : "Wide-screen layout";
-  board.style.setProperty("--draft-count", String(lanes.length));
-  this.draftSort.clear();
-  board.replaceChildren();
-  lanes.forEach((lane, col) => {
-    const panel = document.createElement("div");
-    panel.className = "layout-lane";
-    const header = document.createElement("div");
-    header.className = "layout-lane-head";
-    const name = document.createElement("span");
-    name.textContent = "Column " + (col + 1);
-    header.append(name);
-    const shift = (delta: number) => {
-      if (
-        this.layoutDraft !== draft ||
-        this.layoutProfile !== p ||
-        col + delta < 0 ||
-        col + delta >= lanes.length
-      )
-        return;
-      const next = draft[p];
-      [next[col], next[col + delta]] = [next[col + delta], next[col]];
-      this.renderLayout();
-    };
-    header.append(
-      this.layoutButton("mdi:chevron-left", "Move column left", () => shift(-1), col === 0),
-      this.layoutButton(
-        "mdi:chevron-right",
-        "Move column right",
-        () => shift(1),
-        col === lanes.length - 1,
-      ),
-      this.layoutButton(
-        "mdi:close",
-        "Remove column",
-        () => {
-          if (this.layoutDraft !== draft || this.layoutProfile !== p) return;
-          draft[p] = removeColumn(lanes, col);
-          this.renderLayout();
-        },
-        lanes.length === 1,
+    this.count.replaceChildren(
+      ...Array.from(
+        { length: limits[this.profile] },
+        (_, i) => new Option(String(i + 1), String(i + 1)),
       ),
     );
-    const list = document.createElement("div");
-    list.className = "layout-list";
-    lane.forEach((index, slot) => {
-      const item = document.createElement("div");
-      item.className = "layout-item";
-      identify(item, index);
-      const top = document.createElement("div");
-      top.className = "layout-item-top";
-      const handle = iconElement("mdi:drag");
-      handle.className = "layout-handle";
-      handle.setAttribute("aria-hidden", "true");
-      handle.hidden = !HA.available(this, "ha-sortable");
-      const title = document.createElement("span");
-      title.className = "layout-item-title";
-      title.textContent = this.layoutLabel(index);
-      top.append(handle, title);
-      const controls = document.createElement("div");
-      controls.className = "layout-item-controls";
-      controls.append(
-        this.layoutButton(
+    requiredElement(this.dialog, ".layout-hint").textContent = {
+      mobile: "Single-column reading order",
+      tablet: "Medium-width layout",
+      desktop: "Wide-screen layout",
+    }[this.profile];
+    this.renderBoard();
+  }
+
+  private button(icon: string, label: string, group: string, action: () => void, disabled = false) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "layout-icon";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.dataset.focusGroup = group;
+    button.dataset.action = icon;
+    button.dataset.unavailable = String(disabled);
+    button.disabled = disabled;
+    button.append(iconElement(icon));
+    button.onclick = () => {
+      if (this.canInteract() && this.board.contains(button) && !button.disabled) action();
+    };
+    return button;
+  }
+
+  private label(index: number) {
+    const section = this.target.view.sections[index];
+    return (
+      section?.cards?.find((card) => card.type === "heading" && card.heading)?.heading ||
+      section?.title ||
+      section?.strategy?.type ||
+      "Section " + (index + 1)
+    );
+  }
+
+  private move(move: SectionMove) {
+    if (moveInColumns(this.lanes, move)) this.renderBoard();
+  }
+
+  private renderBoard() {
+    if (this.disposed || this.sort.active) return;
+    const focused = (this.dialog.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
+    const group = focused?.dataset.focusGroup;
+    const action = focused?.dataset.action;
+    const lanes = this.lanes;
+    this.count.value = String(lanes.length);
+    this.board.style.setProperty("--draft-count", String(lanes.length));
+    this.sort.clear();
+    this.board.replaceChildren();
+    lanes.forEach((lane, col) => {
+      const panel = document.createElement("div");
+      panel.className = "layout-lane";
+      const header = document.createElement("div");
+      header.className = "layout-lane-head";
+      const name = document.createElement("span");
+      const title = "Column " + (col + 1);
+      name.textContent = title;
+      const shift = (delta: number) => {
+        [lanes[col], lanes[col + delta]] = [lanes[col + delta], lanes[col]];
+        this.renderBoard();
+      };
+      const columnGroup = "column-" + col;
+      header.append(
+        name,
+        this.button(
           "mdi:chevron-left",
-          "Move section left",
-          () => this.layoutMove(index, col - 1, lanes[col - 1].length),
+          "Move " + title + " left",
+          columnGroup,
+          () => shift(-1),
           col === 0,
         ),
-        this.layoutButton(
-          "mdi:chevron-up",
-          "Move section up",
-          () => this.layoutMove(index, col, slot - 1),
-          slot === 0,
-        ),
-        this.layoutButton(
-          "mdi:chevron-down",
-          "Move section down",
-          () => this.layoutMove(index, col, slot + 1),
-          slot === lane.length - 1,
-        ),
-        this.layoutButton(
+        this.button(
           "mdi:chevron-right",
-          "Move section right",
-          () => this.layoutMove(index, col + 1, lanes[col + 1].length),
+          "Move " + title + " right",
+          columnGroup,
+          () => shift(1),
           col === lanes.length - 1,
         ),
+        this.button(
+          "mdi:close",
+          "Remove " + title,
+          columnGroup,
+          () => {
+            this.draft[this.profile] = removeColumn(lanes, col);
+            this.renderBoard();
+          },
+          lanes.length === 1,
+        ),
       );
-      item.append(top, controls);
-      list.append(item);
+      const list = document.createElement("div");
+      list.className = "layout-list";
+      lane.forEach((index, slot) => {
+        const item = document.createElement("div");
+        item.className = "layout-item";
+        identify(item, index);
+        const top = document.createElement("div");
+        top.className = "layout-item-top";
+        const handle = iconElement("mdi:drag");
+        handle.className = "layout-handle";
+        handle.setAttribute("aria-hidden", "true");
+        const label = document.createElement("span");
+        label.className = "layout-item-title";
+        const sectionName = this.label(index);
+        label.textContent = sectionName;
+        top.append(handle, label);
+        const controls = document.createElement("div");
+        controls.className = "layout-item-controls";
+        const sectionGroup = "section-" + index;
+        controls.append(
+          this.button(
+            "mdi:chevron-left",
+            "Move " + sectionName + " left",
+            sectionGroup,
+            () => this.move({ from: index, col: col - 1, slot: lanes[col - 1].length }),
+            col === 0,
+          ),
+          this.button(
+            "mdi:chevron-up",
+            "Move " + sectionName + " up",
+            sectionGroup,
+            () => this.move({ from: index, col, slot: slot - 1 }),
+            slot === 0,
+          ),
+          this.button(
+            "mdi:chevron-down",
+            "Move " + sectionName + " down",
+            sectionGroup,
+            () => this.move({ from: index, col, slot: slot + 1 }),
+            slot === lane.length - 1,
+          ),
+          this.button(
+            "mdi:chevron-right",
+            "Move " + sectionName + " right",
+            sectionGroup,
+            () => this.move({ from: index, col: col + 1, slot: lanes[col + 1].length }),
+            col === lanes.length - 1,
+          ),
+        );
+        item.append(top, controls);
+        list.append(item);
+      });
+      panel.append(header, list);
+      this.board.append(panel);
     });
-    panel.append(header, list);
-    board.append(panel);
-  });
-  this.refreshLayoutControls(HA.sectionState(this).ready && HA.canSave(this));
-}
-export function refreshLayoutControls(this: Composition, ready: boolean) {
-  const dialog = this.layoutDialog;
-  if (!dialog || this.layoutDrag) return;
+    this.refresh();
+    if (group) {
+      const candidates = [
+        ...this.board.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+      ].filter((button) => button.dataset.focusGroup === group);
+      (
+        candidates.find((button) => button.dataset.action === action) ??
+        candidates[0] ??
+        this.tabs[profiles.indexOf(this.profile)]
+      )?.focus();
+    }
+  }
 
-  this.draftSort.sync(
-    [...dialog.querySelectorAll<HTMLElement>(".layout-list")],
-    !this.layoutSaving,
-  );
-  const sortable = HA.available(this, "ha-sortable");
-  requiredElement(dialog, ".layout-status").textContent = !ready
-    ? "Layout saving unavailable: dashboard context or section content is incomplete."
-    : sortable
-      ? ""
-      : "Drag and drop unavailable. Use the arrow controls.";
-  requiredElement<HTMLButtonElement>(dialog, ".layout-save").disabled = this.layoutSaving || !ready;
-  for (const handle of dialog.querySelectorAll<HTMLElement>(".layout-handle"))
-    handle.hidden = !sortable;
+  refresh(ready = this.targetReady()) {
+    if (this.disposed) return;
+    if (!HA.currentTarget(this.host, this.target) || !this.host._edit) {
+      this.dispose();
+      return;
+    }
+    if (this.sort.active) {
+      if (!this.baselineMatches()) this.sort.invalidate();
+      return;
+    }
+    const unchanged = this.baselineMatches();
+    const busy = this.saving || this.host.saving;
+    this.sort.sync(
+      [...this.board.querySelectorAll<HTMLElement>(".layout-list")],
+      !busy && unchanged,
+    );
+    const sortable = HA.available(this.host, "ha-sortable");
+    requiredElement(this.dialog, ".layout-status").textContent = this.saving
+      ? "Saving layout…"
+      : !unchanged
+        ? "Dashboard changed; close and reopen the layout editor."
+        : !ready
+          ? "Layout saving unavailable: dashboard context or section content is incomplete."
+          : !sortable
+            ? "Drag and drop unavailable. Use the arrow controls."
+            : "";
+    this.saveButton.disabled = busy || !ready || !unchanged;
+    for (const button of this.dialog.querySelectorAll<HTMLButtonElement>(
+      "button:not(.layout-save)",
+    ))
+      button.disabled = busy || button.dataset.unavailable === "true";
+    this.count.disabled = busy || limits[this.profile] === 1;
+    for (const handle of this.board.querySelectorAll<HTMLElement>(".layout-handle"))
+      handle.hidden = busy || !sortable || !unchanged;
+  }
 }

@@ -68,19 +68,21 @@ it("keeps the layout editor arrow controls outside an incompatible sortable", ()
   };
   try {
     host.openLayout();
-    const dialog = host.layoutDialog!;
+    const dialog = host.root.querySelector<HTMLDialogElement>(".layout-dialog")!;
     expect(dialog.querySelector("ha-sortable")).toBeNull();
     expect(dialog.querySelector(".layout-status")?.textContent).toContain("arrow controls");
-    const before = structuredClone(host.layoutDraft);
+    const before = [...dialog.querySelectorAll(".layout-item-title")].map((el) => el.textContent);
     const button = [
-      ...dialog.querySelectorAll<HTMLButtonElement>('button[aria-label="Move section down"]'),
+      ...dialog.querySelectorAll<HTMLButtonElement>('button[aria-label$=" down"]'),
     ].find((b) => !b.disabled);
     expect(button).toBeDefined();
     button!.click();
-    expect(host.layoutDraft).not.toEqual(before);
-    host.closeLayout(true);
+    expect(
+      [...dialog.querySelectorAll(".layout-item-title")].map((el) => el.textContent),
+    ).not.toEqual(before);
+    dialog.querySelector<HTMLButtonElement>(".layout-cancel")!.click();
   } finally {
-    host.closeLayout(true);
+    host.remove();
     HTMLDialogElement.prototype.showModal = showModal;
     HTMLDialogElement.prototype.close = close;
   }

@@ -90,6 +90,7 @@ function getSaveContext(host: SaveHost): SaveContext | undefined {
   if (!view || !sameConfig(view, host.config)) return undefined;
   return {
     connection: host.connection,
+    viewPath: view.path,
     path: path.slice(),
     view,
     config: lovelace.config,
@@ -105,7 +106,8 @@ function currentTarget(host: SaveHost, target: SaveContext): boolean {
     host.connection === target.connection &&
     host._lovelace?.urlPath === target.lovelace.urlPath &&
     host._lovelace?.saveConfig === target.lovelace.saveConfig &&
-    sameConfig(host._path, target.path)
+    sameConfig(host._path, target.path) &&
+    host.config?.path === target.viewPath
   );
 }
 
@@ -329,7 +331,7 @@ function sectionAppendFromDialog(
     throw Error("Native dialog attempted changes outside the new section");
   return structuredClone(after.sections[after.sections.length - 1]);
 }
-function captureCreationContext(host: AdapterHost): SaveContext | undefined {
+function captureSaveContext(host: SaveHost): SaveContext | undefined {
   const context = getSaveContext(host);
   if (!context) return undefined;
   return {
@@ -354,7 +356,7 @@ function createSectionLovelace(
   host: AdapterHost,
   profile: Profile,
   col: number,
-  original = captureCreationContext(host),
+  original = captureSaveContext(host),
 ): LovelaceContext {
   if (!original) throw Error("Dashboard context unavailable");
   const base = structuredClone(original.config);
@@ -406,7 +408,7 @@ async function openNativeSection(
   profile: Profile,
   col: number,
 ): Promise<boolean> {
-  const original = captureCreationContext(host);
+  const original = captureSaveContext(host);
   if (
     !original ||
     !currentCreationContext(host, original) ||
@@ -458,6 +460,8 @@ export {
   sectionState,
   canSave,
   getSaveContext,
+  captureSaveContext,
+  sameConfig,
   currentTarget,
   chrome,
   unwrapSection,

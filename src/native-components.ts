@@ -109,4 +109,5 @@ export function loadNativeSections(): Promise<boolean> {
   return pending;
 }
 
-export const nativePickerAvailable = () => !!customElements.get("hui-sections-view");
+export const nativePickerAvailable = () =>
+  typeof customElements.get("hui-sections-view")?.prototype._createSection === "function";

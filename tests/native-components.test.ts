@@ -14,7 +14,12 @@ it("shares a load, observes late registration and unsubscribes disconnected view
   const stopSecond = subscribeNative(second);
   stop();
   const create = vi.fn(() => {
-    customElements.define("hui-sections-view", class extends HTMLElement {});
+    customElements.define(
+      "hui-sections-view",
+      class extends HTMLElement {
+        _createSection() {}
+      },
+    );
   });
   customElements.define(
     "hui-view",

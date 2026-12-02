@@ -69,6 +69,7 @@ export interface AdapterHost extends SaveHost, NativeHost, Pick<EventTarget, "di
 
 export interface SaveContext {
   connection: number;
+  viewPath: string | undefined;
   path: ConfigPath;
   view: ViewConfig;
   config: DashboardConfig;
