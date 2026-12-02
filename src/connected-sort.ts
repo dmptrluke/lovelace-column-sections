@@ -1,7 +1,7 @@
 import {available,reportFailure} from "./native-components";
 import {validatedSlot} from "./layout";
 import type {Lanes,SectionMove} from "./types";
-type Sortable=HTMLElement & {disabled?:boolean};
+export type Sortable=HTMLElement & {disabled?:boolean};
 interface SortDetail {data?:unknown;oldIndex?:number;item?:Element}
 export interface SortState {lanes:Lanes}
 export interface SortOptions<S extends SortState> {group:string;itemSelector:string;handleSelector:string;snapshot:()=>S|null;readItem:(node:Element)=>number|null;valid:(state:S)=>boolean;onStart?:()=>void;onEnd?:(move:SectionMove|null,state:S|null,invalid:boolean)=>void}
@@ -13,7 +13,7 @@ export class ConnectedSort<S extends SortState = SortState> {
  readonly lists:Map<Sortable,Entry>;
  constructor(options:SortOptions<S>){this.options=options;this.active=null;this.lists=new Map()}
  attach(list:HTMLElement,col:number,mount?:(sort:Sortable)=>void):Sortable{
-  const sort=document.createElement("ha-sortable") as Sortable;sort.setAttribute("disabled","");
+  const sort: Sortable=document.createElement("ha-sortable");sort.setAttribute("disabled","");
   const entry:Entry={sort,list,col,configured:false,listeners:[]};this.lists.set(sort,entry);
   const on=(name:string,fn:(e:CustomEvent<SortDetail>)=>void)=>{const handler:EventListener=e=>{if(e.composedPath()[0]!==sort)return;e.stopPropagation();fn(e as CustomEvent<SortDetail>)};sort.addEventListener(name,handler);entry.listeners.push([name,handler])};
   on("drag-start",()=>this.begin(entry));on("item-moved",e=>this.stage(entry,e.detail,false));on("item-added",e=>this.stage(entry,e.detail,true));on("item-removed",()=>{});on("drag-end",()=>this.end(entry));
@@ -42,8 +42,8 @@ export class ConnectedSort<S extends SortState = SortState> {
  stage(entry:Entry,detail:SortDetail,added:boolean){
   const d=this.active;if(!d||d.invalid)return;
   if((added&&d.source===entry)||(!added&&d.source!==entry)){d.invalid=true;return}
-  const from=added?Number(detail?.data):d.original[detail?.oldIndex as number];
-  if(!Number.isInteger(from)||!d.original.includes(from)||!d.state.lanes[entry.col]){d.invalid=true;return}
+  const from=added?Number(detail?.data):typeof detail?.oldIndex==="number"?d.original[detail.oldIndex]:undefined;
+  if(typeof from!=="number"||!Number.isInteger(from)||!d.original.includes(from)||!d.state.lanes[entry.col]){d.invalid=true;return}
   if(added&&(!detail?.item||this.options.readItem(detail.item)!==from)){d.invalid=true;return}
   const order=[...entry.list.children].map(n=>this.options.readItem(n)).filter((i):i is number=>Number.isInteger(i));
   const expected=d.state.lanes[entry.col].filter(i=>i!==from),slot=validatedSlot(order,expected,from);

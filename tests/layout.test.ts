@@ -1,9 +1,10 @@
 import {describe,it,expect} from "vitest";
 import {getPlan,ordered,moveSection,validatedSlot,breakpoint} from "../src/layout";
 const check=(value:unknown,message:string)=>expect(Boolean(value),message).toBe(true);
- const example=[{column_layout:{desktop:1,tablet:1,mobile:1}},{column_layout:{desktop:1,tablet:1,mobile:1}},{column_layout:{desktop:2,tablet:2,mobile:1}},{column_layout:{desktop:3,tablet:2,mobile:1}},{column_layout:{region:"footer"}}];
- const sample=()=>JSON.parse(JSON.stringify(example));
- const lane=(s,count,col)=>ordered(s,count).filter(p=>!p.footer&&p.col===col).map(p=>p.i).join();
+import {sample} from "./fixtures";
+import type {SectionConfig,Profile} from "../src/types";
+const example=sample();
+ const lane=(s:SectionConfig[],count:number,col:number)=>ordered(s,count).filter(p=>!p.footer&&p.col===col).map(p=>p.i).join();
 describe("placement and moves",()=>{
 it("responsive placement",()=>{
  check(getPlan(example,3).map(x=>x.col).join()==="0,0,1,2,1","desktop");
@@ -22,7 +23,7 @@ it("preserves order and footers across moves",()=>{
  check(moveSection(t,3,1,99,3)&&lane(t,3,1)==="0,3","clamp end slot");
 });
 it("validates native drop order",()=>{
- function sortableDestination(sections,count,from,col,domOrder,profile=breakpoint(count)){
+ function sortableDestination(sections:SectionConfig[],count:number,from:number,col:number,domOrder:number[],profile:Profile=breakpoint(count)){
   const expected=ordered(sections,count,profile).filter(p=>!p.footer&&p.col===col&&p.i!==from).map(p=>p.i);
   const slot=validatedSlot(domOrder,expected,from);
   if(slot===null||!sections[from]||sections[from].column_layout?.region==="footer")return null;

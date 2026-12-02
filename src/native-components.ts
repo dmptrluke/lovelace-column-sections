@@ -1,3 +1,5 @@
+import { errorMessage } from "./dom";
+
 const contracts:Record<string,string[]>={
  "hui-view-header":["hass","lovelace","path","config","badges"],
  "hui-view-footer":["hass","lovelace","path","config"],
@@ -15,13 +17,13 @@ export function status(tag:string):Capability{
  if(checks.get(tag)?.ctor===ctor)return checks.get(tag)!.result;
  let result:Capability;
  try{const el=document.createElement(tag),missing=contracts[tag].filter(p=>!(p in el));result=missing.length?{state:"incompatible",detail:"Missing "+missing.join(", ")}:{state:"ready",detail:"Interface available"}}
- catch(e){result={state:"incompatible",detail:errorText(e)}}
+ catch(e){result={state:"incompatible",detail:errorMessage(e)}}
  checks.set(tag,{ctor,result});return result
 }
 export const available=(tag:string)=>status(tag).state==="ready";
 const nativeReady=()=>nativeTags.every(available);
 const registered=()=>!!customElements.get("hui-sections-view")&&nativeTags.every(tag=>!!customElements.get(tag));
-export function reportFailure(tag:string,error:unknown){const detail=errorText(error);if(!failures.has(tag))console.warn("Column Sections: "+tag,detail);failures.set(tag,detail)}
+export function reportFailure(tag:string,error:unknown){const detail=errorMessage(error);if(!failures.has(tag))console.warn("Column Sections: "+tag,detail);failures.set(tag,detail)}
 export function withTimeout<T>(promise:PromiseLike<T>|T,ms:number,message:string):Promise<T>{return new Promise<T>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error(message)),ms);Promise.resolve(promise).then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)})})}
 export function loadNativeSections():Promise<boolean>{
  if(registered())return Promise.resolve(true);
@@ -37,9 +39,8 @@ export function loadNativeSections():Promise<boolean>{
   }
   return registered()
  })();
- nativeLoad=run.catch(e=>{loadError=errorText(e);console.warn("Column Sections: "+loadError);return false}).finally(()=>{nativeLoad=null});
+ nativeLoad=run.catch(e=>{loadError=errorMessage(e);console.warn("Column Sections: "+loadError);return false}).finally(()=>{nativeLoad=null});
  return nativeLoad
 }
-function errorText(error:unknown):string{return error instanceof Error?error.message:String(error)}
 export function loaderStatus(){return {state:nativeReady()?"ready":nativeLoad?"loading":registered()?"incompatible":loadError?"failed":"missing",detail:nativeReady()?"Native components registered":loadError||"Component registration "+(nativeLoad?"in progress":"incomplete"),attempts}}
 export function resetNativeChecks(){if(nativeLoad)return false;checks.clear();failures.clear();loadError="";return true}
