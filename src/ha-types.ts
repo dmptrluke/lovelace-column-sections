@@ -32,7 +32,6 @@ export interface SectionWrapper {
   node: HTMLDivElement;
   section: HTMLElement;
   index: number;
-  col: number;
   footer: boolean;
   editor: NativeElement | null;
 }
@@ -40,13 +39,12 @@ export interface SectionWrapper {
 export interface SectionHost {
   config?: ViewConfig;
   _sections: unknown[];
-  sectionsReceived: boolean;
-  sectionWaitExpired: boolean;
   _path?: ConfigPath;
 }
 
 export interface SaveHost extends SectionHost {
   readonly isConnected: boolean;
+  connection: number;
   _edit: boolean;
   _path: ConfigPath | undefined;
   _lovelace: LovelaceContext | undefined;
@@ -55,21 +53,22 @@ export interface SaveHost extends SectionHost {
   schedule(): void;
 }
 
-export interface AdapterHost extends SaveHost, Pick<EventTarget, "dispatchEvent"> {
-  _hass: HassContext | undefined;
-  _badges: HTMLElement[];
-  _wrappers: Map<HTMLElement, SectionWrapper>;
-  header: NativeElement | null;
-  nativeFooter: NativeElement | null;
-  sectionTimer: ReturnType<typeof setTimeout> | undefined;
-  nativeSubscription: (() => void) | undefined;
-  nativeFailures: Map<NativeTag, string>;
+export interface NativeHost {
+  readonly isConnected: boolean;
   connection: number;
-  nativeCreateError: string;
-  place(parent: HTMLElement, node: HTMLElement, index: number): void;
+  _hass: HassContext | undefined;
+  _lovelace: LovelaceContext | undefined;
+  _path: ConfigPath | undefined;
+  nativeFailures: Map<NativeTag, string>;
+  schedule(): void;
+}
+
+export interface AdapterHost extends SaveHost, NativeHost, Pick<EventTarget, "dispatchEvent"> {
+  nativeSubscription: (() => void) | undefined;
 }
 
 export interface SaveContext {
+  connection: number;
   path: ConfigPath;
   view: ViewConfig;
   config: DashboardConfig;

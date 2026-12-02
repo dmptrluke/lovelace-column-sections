@@ -21,15 +21,12 @@ it("waits for native sections and rejects duplicates", () => {
     config: { sections: [{}, {}] },
     _path: ["views", 0],
     _sections: [a],
-    sectionsReceived: true,
-    sectionWaitExpired: false,
   };
-  expect(sectionState(host).state).toBe("loading");
+  expect(sectionState(host).ready).toBe(false);
   host._sections = [a, a];
-  host.sectionWaitExpired = true;
-  expect(sectionState(host).state).toBe("incompatible");
+  expect(sectionState(host).ready).toBe(false);
   host._sections = [a, b];
-  expect(sectionState(host).state).toBe("ready");
+  expect(sectionState(host).ready).toBe(true);
 });
 it("allows only an appended section", () => {
   const base = { views: [{ path: "test", sections: [{ cards: [] }] }] },
@@ -43,14 +40,14 @@ it("refuses saving outside edit mode", async () => {
   const saveConfig = vi.fn(),
     host: SaveHost = {
       isConnected: true,
+      connection: 1,
       _edit: false,
       saving: false,
       notice: { textContent: "" },
       _lovelace: { saveConfig, config: {} },
       _path: [],
       _sections: [],
-      sectionsReceived: false,
-      sectionWaitExpired: false,
+
       schedule: vi.fn(),
     };
   expect(await updateView(host, () => true)).toBe(false);
@@ -62,6 +59,7 @@ it("saves a cloned view", async () => {
     schedule = vi.fn();
   const host: SaveHost = {
     isConnected: true,
+    connection: 1,
     _edit: true,
     saving: false,
     notice: { textContent: "" },
@@ -69,8 +67,7 @@ it("saves a cloned view", async () => {
     _path: ["views", 0],
     config: config.views[0],
     _sections: [],
-    sectionsReceived: true,
-    sectionWaitExpired: false,
+
     schedule,
   };
   expect(
@@ -92,6 +89,7 @@ it("rejects an invalid dashboard path", async () => {
   const saveConfig = vi.fn();
   const host: SaveHost = {
     isConnected: true,
+    connection: 1,
     _edit: true,
     saving: false,
     notice: { textContent: "" },
@@ -99,8 +97,7 @@ it("rejects an invalid dashboard path", async () => {
     _path: ["views", 1],
     config: config.views[0],
     _sections: [],
-    sectionsReceived: true,
-    sectionWaitExpired: false,
+
     schedule: vi.fn(),
   };
   expect(await updateView(host, () => true)).toBe(false);
@@ -126,8 +123,7 @@ function adapter(): AdapterHost & HTMLElement {
   return Object.assign(document.createElement("div"), {
     config: config.views[0],
     _sections: [section],
-    sectionsReceived: true,
-    sectionWaitExpired: false,
+
     _edit: true,
     _path: ["views", 0],
     _lovelace: { config, urlPath: "test", saveConfig: vi.fn(async () => {}), showToast: vi.fn() },
@@ -135,22 +131,16 @@ function adapter(): AdapterHost & HTMLElement {
     notice: { textContent: "" },
     schedule: vi.fn(),
     _hass: {},
-    _badges: [],
-    _wrappers: new Map(),
-    header: null,
-    nativeFooter: null,
-    sectionTimer: undefined,
+
     nativeSubscription: undefined,
     nativeFailures: new Map(),
     connection: 1,
-    nativeCreateError: "",
-    place: vi.fn(),
   });
 }
 it("rejects equal-length sections from the wrong view", () => {
   const host = adapter();
   Object.assign(host._sections[0] as HTMLElement, { path: ["views", 1, "sections", 0] });
-  expect(sectionState(host).state).not.toBe("ready");
+  expect(sectionState(host).ready).toBe(false);
 });
 it("rejects stale pathless views and missing configuration paths", () => {
   const host = adapter();
@@ -365,7 +355,12 @@ it("rejects a dialog save from an earlier view connection", async () => {
     host.connection++;
     await bridge.saveConfig!(proposed);
     expect(host._lovelace?.saveConfig).not.toHaveBeenCalled();
-    expect(host.notice.textContent).toContain("Dashboard changed");
+    expect(host.notice.textContent).toBe("");
+    expect(host._lovelace?.showToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: expect.stringContaining("Dashboard changed"),
+      }),
+    );
   } finally {
     host.remove();
   }
@@ -406,20 +401,17 @@ it("accepts equivalent configurations with different mapping key order", () => {
 });
 it("does not read dashboard configuration when forwarding hass", () => {
   const host = adapter();
-  const el = document.createElement("div");
-  host.header = el;
-  const node = document.createElement("div");
-  const section = document.createElement("div");
+  const el: NativeElement = document.createElement("div");
   const editor: NativeElement = document.createElement("div");
-  host._wrappers.set(section, { node, section, index: 0, col: 0, footer: false, editor });
   Object.defineProperty(host, "_lovelace", {
     get: () => {
       throw Error("unexpected validation");
     },
   });
   const hass = { localize: () => "test" };
-  setHass(host, hass);
-  expect(host.header.hass).toBe(hass);
+  setHass(el, host, "hui-view-header", hass);
+  setHass(editor, host, "hui-section-edit-mode", hass);
+  expect(el.hass).toBe(hass);
   expect(editor.hass).toBe(hass);
 });
 it("retains section content when native editing is unavailable", () => {
@@ -427,9 +419,34 @@ it("retains section content when native editing is unavailable", () => {
   const section = document.createElement("div");
   const node = document.createElement("div");
   node.append(section);
-  const wrapper = { node, section, index: 0, col: 0, footer: false, editor: null };
+  const wrapper = { node, section, index: 0, footer: false, editor: null };
   host.nativeFailures.set("hui-section-edit-mode", "unavailable");
-  sectionEditor(wrapper, host, {}, true, true);
+  sectionEditor(wrapper, host, {}, true);
   expect(node.firstChild).toBe(section);
   expect(wrapper.editor).toBeNull();
+});
+
+it("does not publish an old save failure on a reused view", async () => {
+  const host = adapter();
+  document.body.append(host);
+  try {
+    let reject!: (reason: Error) => void;
+    host._lovelace!.saveConfig = vi.fn(
+      () =>
+        new Promise<void>((_, fail) => {
+          reject = fail;
+        }),
+    );
+    const pending = updateView(host, (view) => {
+      view.title = "old";
+    });
+    host._path = ["views", 1];
+    host.notice.textContent = "Current view status";
+    reject(Error("old failure"));
+    expect(await pending).toBe(false);
+    expect(host.notice.textContent).toBe("Current view status");
+    expect(host.saving).toBe(false);
+  } finally {
+    host.remove();
+  }
 });

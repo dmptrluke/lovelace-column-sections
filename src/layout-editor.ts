@@ -252,7 +252,7 @@ export function renderLayout(this: Composition) {
     panel.append(header, list);
     board.append(panel);
   });
-  this.refreshLayoutControls(HA.sectionState(this).state === "ready" && HA.canSave(this));
+  this.refreshLayoutControls(HA.sectionState(this).ready && HA.canSave(this));
 }
 export function refreshLayoutControls(this: Composition, ready: boolean) {
   const dialog = this.layoutDialog;

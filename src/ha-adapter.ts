@@ -7,10 +7,11 @@ import {
 } from "./native-components";
 import type { NativeTag } from "./native-components";
 import { appendPlacedSection, profileCount } from "./layout";
-import { errorMessage } from "./dom";
+import { errorMessage, place } from "./dom";
 import type { Profile, SectionConfig, ViewConfig, ViewChange } from "./types";
 import type {
   AdapterHost,
+  NativeHost,
   SectionHost,
   SaveHost,
   SaveContext,
@@ -40,36 +41,38 @@ function sameConfig(a: unknown, b: unknown): boolean {
   );
 }
 
-function sectionState(host: SectionHost): {
-  state: "ready" | "loading" | "incompatible";
-  detail: string;
-} {
+function sectionPathMatches(
+  section: HTMLElement,
+  path: ConfigPath | undefined,
+  index: number,
+): boolean {
+  const actual = (section as NativeElement).path;
+  return !path || actual === undefined || sameConfig(actual, [...path, "sections", index]);
+}
+
+function sectionState(host: SectionHost): { ready: boolean; detail: string } {
   const expected = host.config?.sections?.length ?? 0;
   const elements = host._sections;
   const received = elements.filter((section) => section instanceof HTMLElement).length;
-  const pathsMatch = elements.every((section, index) => {
-    if (!(section instanceof HTMLElement)) return false;
-    const path = (section as NativeElement).path;
-    return (
-      !host._path || path === undefined || sameConfig(path, [...host._path, "sections", index])
-    );
-  });
-  const detail =
-    received +
-    " of " +
-    expected +
-    " sections received" +
-    (pathsMatch ? "" : " (section paths or elements do not match)");
-  if (
-    host.config &&
+  const pathsMatch = elements.every(
+    (section, index) =>
+      section instanceof HTMLElement && sectionPathMatches(section, host._path, index),
+  );
+  const ready =
+    !!host.config &&
     expected === received &&
     elements.length === received &&
     new Set(elements).size === received &&
-    pathsMatch &&
-    (!expected || host.sectionsReceived)
-  )
-    return { state: "ready", detail };
-  return { state: host.sectionWaitExpired ? "incompatible" : "loading", detail };
+    pathsMatch;
+  return {
+    ready,
+    detail:
+      received +
+      " of " +
+      expected +
+      " sections received" +
+      (pathsMatch ? "" : " (section paths or elements do not match)"),
+  };
 }
 
 function getSaveContext(host: SaveHost): SaveContext | undefined {
@@ -86,7 +89,8 @@ function getSaveContext(host: SaveHost): SaveContext | undefined {
   const view = readView(lovelace.config, path);
   if (!view || !sameConfig(view, host.config)) return undefined;
   return {
-    path,
+    connection: host.connection,
+    path: path.slice(),
     view,
     config: lovelace.config,
     lovelace,
@@ -95,10 +99,20 @@ function getSaveContext(host: SaveHost): SaveContext | undefined {
 }
 const canSave = (host: SaveHost) => !!getSaveContext(host);
 
-const available = (host: AdapterHost, tag: NativeTag) =>
+function currentTarget(host: SaveHost, target: SaveContext): boolean {
+  return (
+    host.isConnected &&
+    host.connection === target.connection &&
+    host._lovelace?.urlPath === target.lovelace.urlPath &&
+    host._lovelace?.saveConfig === target.lovelace.saveConfig &&
+    sameConfig(host._path, target.path)
+  );
+}
+
+const available = (host: NativeHost, tag: NativeTag) =>
   !host.nativeFailures.has(tag) && nativeAvailable(tag);
 
-function reportFailure(host: AdapterHost, tag: NativeTag, error: unknown) {
+function reportFailure(host: NativeHost, tag: NativeTag, error: unknown) {
   if (host.nativeFailures.has(tag)) return;
   const detail = errorMessage(error);
   console.warn("Column Sections: " + tag, detail);
@@ -106,23 +120,11 @@ function reportFailure(host: AdapterHost, tag: NativeTag, error: unknown) {
   host.schedule();
 }
 
-function watchSections(host: AdapterHost) {
-  clearTimeout(host.sectionTimer);
-  host.sectionWaitExpired = false;
-  if (host.isConnected && sectionState(host).state !== "ready") {
-    host.sectionTimer = setTimeout(() => {
-      if (!host.isConnected) return;
-      host.sectionWaitExpired = true;
-      host.schedule();
-    }, 2500);
-  }
-}
 function stopObserving(host: AdapterHost) {
   host.nativeSubscription?.();
   host.nativeSubscription = undefined;
-  clearTimeout(host.sectionTimer);
 }
-const context = (el: NativeElement, host: AdapterHost, config: unknown) =>
+const context = (el: NativeElement, host: NativeHost, config: unknown) =>
   Object.assign(el, { hass: host._hass, lovelace: host._lovelace, path: host._path, config });
 interface UpdateObservation {
   promise: PromiseLike<unknown>;
@@ -131,7 +133,7 @@ interface UpdateObservation {
 }
 const watchedUpdates = new WeakMap<NativeElement, UpdateObservation>();
 
-function watchUpdate(el: NativeElement, host: AdapterHost, tag: NativeTag, onUpdate?: () => void) {
+function watchUpdate(el: NativeElement, host: NativeHost, tag: NativeTag, onUpdate?: () => void) {
   const promise = el.updateComplete;
   if (!promise) return;
   const current = watchedUpdates.get(el);
@@ -139,7 +141,11 @@ function watchUpdate(el: NativeElement, host: AdapterHost, tag: NativeTag, onUpd
     if (onUpdate) current.onUpdate = onUpdate;
     return;
   }
-  const observation: UpdateObservation = { promise, onUpdate, connection: host.connection };
+  const observation: UpdateObservation = {
+    promise,
+    onUpdate: onUpdate ?? (current?.connection === host.connection ? current.onUpdate : undefined),
+    connection: host.connection,
+  };
   watchedUpdates.set(el, observation);
   const active = () =>
     el.isConnected &&
@@ -160,16 +166,17 @@ function chrome(
   tag: "hui-view-header" | "hui-view-footer",
   parent: HTMLElement,
   existing: NativeElement | null,
-  host: AdapterHost,
+  host: NativeHost,
   config: unknown,
+  badges: HTMLElement[] = [],
 ): NativeElement | null {
   if (!available(host, tag) || !host._path || !host._lovelace || !host._hass) return null;
   let el = existing;
   try {
     el ||= document.createElement(tag);
     context(el, host, config);
-    if (tag === "hui-view-header") el.badges = host._badges;
-    if (!existing) parent.append(el);
+    if (tag === "hui-view-header") el.badges = badges;
+    if (el.parentElement !== parent) parent.append(el);
     watchUpdate(el, host, tag);
     return el;
   } catch (e) {
@@ -178,7 +185,7 @@ function chrome(
     return null;
   }
 }
-function bindHandle(w: SectionWrapper, host: AdapterHost, draggable: boolean) {
+function bindHandle(w: SectionWrapper, host: NativeHost, draggable: boolean) {
   const editor = w.editor;
   if (!editor) return;
   const apply = () => {
@@ -194,20 +201,14 @@ function bindHandle(w: SectionWrapper, host: AdapterHost, draggable: boolean) {
   apply();
   watchUpdate(editor, host, "hui-section-edit-mode", apply);
 }
-function unwrapSection(w: SectionWrapper, host: AdapterHost) {
+function unwrapSection(w: SectionWrapper) {
   if (!w.editor) return;
   watchedUpdates.delete(w.editor);
-  host.place(w.node, w.section, 0);
+  place(w.node, w.section, 0);
   w.editor.remove();
   w.editor = null;
 }
-function sectionEditor(
-  w: SectionWrapper,
-  host: AdapterHost,
-  config: SectionConfig,
-  ready: boolean,
-  draggable: boolean,
-) {
+function sectionEditor(w: SectionWrapper, host: NativeHost, config: SectionConfig, ready: boolean) {
   if (
     ready &&
     available(host, "hui-section-edit-mode") &&
@@ -225,25 +226,19 @@ function sectionEditor(
       });
       if (w.editor.parentElement !== w.node) {
         w.node.append(w.editor);
-        host.place(w.editor, w.section, 0);
+        place(w.editor, w.section, 0);
       }
-      bindHandle(w, host, draggable);
+      watchUpdate(w.editor, host, "hui-section-edit-mode");
       return;
     } catch (error) {
       reportFailure(host, "hui-section-edit-mode", error);
     }
   }
-  unwrapSection(w, host);
+  unwrapSection(w);
 }
 async function updateView(host: SaveHost, change: ViewChange): Promise<boolean> {
   const context = getSaveContext(host);
-  if (
-    !host.isConnected ||
-    !host._edit ||
-    host.saving ||
-    !context ||
-    sectionState(host).state !== "ready"
-  ) {
+  if (!host.isConnected || !host._edit || host.saving || !context || !sectionState(host).ready) {
     host.notice.textContent =
       "Layout save unavailable: dashboard context or section content is incomplete.";
     return false;
@@ -255,34 +250,34 @@ async function updateView(host: SaveHost, change: ViewChange): Promise<boolean> 
     if (!view) throw Error("View changed");
     if (change(view) === false) return false;
     await context.save(all);
-    host.notice.textContent = "";
+    if (currentTarget(host, context)) host.notice.textContent = "";
     return true;
   } catch (error) {
-    host.notice.textContent = "Layout save failed: " + errorMessage(error);
+    if (currentTarget(host, context))
+      host.notice.textContent = "Layout save failed: " + errorMessage(error);
     return false;
   } finally {
     host.saving = false;
     host.schedule();
   }
 }
-function setHass(host: AdapterHost, hass: HassContext | undefined) {
-  const update = (el: NativeElement | null, tag: NativeTag) => {
-    if (!el) return;
-    try {
-      el.hass = hass;
-      watchUpdate(el, host, tag);
-    } catch (error) {
-      reportFailure(host, tag, error);
-    }
-  };
-  update(host.header, "hui-view-header");
-  update(host.nativeFooter, "hui-view-footer");
-  for (const wrapper of host._wrappers.values()) update(wrapper.editor, "hui-section-edit-mode");
+function setHass(
+  el: NativeElement | null,
+  host: NativeHost,
+  tag: NativeTag,
+  hass: HassContext | undefined,
+) {
+  if (!el) return;
+  try {
+    el.hass = hass;
+    watchUpdate(el, host, tag);
+  } catch (error) {
+    reportFailure(host, tag, error);
+  }
 }
 function observeNative(host: AdapterHost) {
   host.nativeSubscription ??= subscribeNative(() => host.schedule());
   void loadNativeSections();
-  watchSections(host);
 }
 function isConfigPath(value: unknown): value is ConfigPath {
   return (
@@ -334,34 +329,24 @@ function sectionAppendFromDialog(
     throw Error("Native dialog attempted changes outside the new section");
   return structuredClone(after.sections[after.sections.length - 1]);
 }
-interface CreationContext extends SaveContext {
-  connection: number;
-}
-
-function captureCreationContext(host: AdapterHost): CreationContext | undefined {
+function captureCreationContext(host: AdapterHost): SaveContext | undefined {
   const context = getSaveContext(host);
   if (!context) return undefined;
   return {
     ...context,
-    path: context.path.slice(),
     view: structuredClone(context.view),
-    connection: host.connection,
   };
 }
 
-function currentCreationContext(host: AdapterHost, original: CreationContext): boolean {
+function currentCreationContext(host: AdapterHost, original: SaveContext): boolean {
   const current = getSaveContext(host);
   return (
     !!current &&
-    host.isConnected &&
-    host.connection === original.connection &&
+    currentTarget(host, original) &&
     host._edit &&
     !host.saving &&
-    current.lovelace.urlPath === original.lovelace.urlPath &&
-    current.lovelace.saveConfig === original.lovelace.saveConfig &&
-    sameConfig(current.path, original.path) &&
     sameConfig(current.view, original.view) &&
-    sectionState(host).state === "ready"
+    sectionState(host).ready
   );
 }
 
@@ -392,9 +377,12 @@ function createSectionLovelace(
         if (!ok) throw Error(host.notice.textContent || "Section could not be saved");
       } catch (error) {
         // Native manual and strategy creation call saveConfig without awaiting it.
-        host.notice.textContent = "Add section failed: " + errorMessage(error);
-        original.lovelace.showToast?.({ message: host.notice.textContent, duration: 6000 });
-        host.schedule();
+        const message = "Add section failed: " + errorMessage(error);
+        if (currentTarget(host, original)) {
+          host.notice.textContent = message;
+          host.schedule();
+        }
+        original.lovelace.showToast?.({ message, duration: 6000 });
       }
     },
   };
@@ -466,13 +454,15 @@ export {
   nativePickerAvailable,
   observeNative,
   stopObserving,
-  watchSections,
+  sectionPathMatches,
   sectionState,
   canSave,
   getSaveContext,
+  currentTarget,
   chrome,
   unwrapSection,
   sectionEditor,
+  bindHandle,
   updateView,
   setHass,
   reportFailure,
