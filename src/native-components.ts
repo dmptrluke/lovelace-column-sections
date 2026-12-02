@@ -1,6 +1,6 @@
 import { errorMessage } from "./dom";
 
-const contracts: Record<string, string[]> = {
+const contracts = {
   "hui-view-header": ["hass", "lovelace", "path", "config", "badges"],
   "hui-view-footer": ["hass", "lovelace", "path", "config"],
   "hui-section-edit-mode": ["hass", "lovelace", "path", "isStrategy"],
@@ -12,44 +12,56 @@ const contracts: Record<string, string[]> = {
     "rollback",
     "options",
   ],
-};
-export const nativeTags = Object.keys(contracts);
-const checks = new Map<string, { ctor: CustomElementConstructor; result: Capability }>(),
-  failures = new Map<string, string>();
-let nativeLoad: Promise<boolean> | null = null,
-  loadError = "",
-  attempts = 0;
+} as const;
+export type NativeTag = keyof typeof contracts;
+export const nativeTags = Object.keys(contracts) as NativeTag[];
 export interface Capability {
   state: "ready" | "missing" | "incompatible";
   detail: string;
 }
-export function status(tag: string): Capability {
-  const ctor = customElements.get(tag);
-  if (!ctor) return { state: "missing", detail: "Not registered" };
-  if (failures.has(tag)) return { state: "incompatible", detail: failures.get(tag)! };
-  if (checks.get(tag)?.ctor === ctor) return checks.get(tag)!.result;
+
+const checks = new Map<NativeTag, Capability>();
+const subscribers = new Set<() => void>();
+let watching = false;
+let pending: Promise<boolean> | undefined;
+let loadError = "";
+
+export function status(tag: NativeTag): Capability {
+  if (!customElements.get(tag)) return { state: "missing", detail: "Not registered" };
+  const cached = checks.get(tag);
+  if (cached) return cached;
   let result: Capability;
   try {
-    const el = document.createElement(tag),
-      missing = contracts[tag].filter((p) => !(p in el));
+    const element = document.createElement(tag);
+    const missing = contracts[tag].filter((property) => !(property in element));
     result = missing.length
       ? { state: "incompatible", detail: "Missing " + missing.join(", ") }
       : { state: "ready", detail: "Interface available" };
-  } catch (e) {
-    result = { state: "incompatible", detail: errorMessage(e) };
+  } catch (error) {
+    result = { state: "incompatible", detail: errorMessage(error) };
   }
-  checks.set(tag, { ctor, result });
+  checks.set(tag, result);
   return result;
 }
-export const available = (tag: string) => status(tag).state === "ready";
-const nativeReady = () => nativeTags.every(available);
-const registered = () =>
-  !!customElements.get("hui-sections-view") && nativeTags.every((tag) => !!customElements.get(tag));
-export function reportFailure(tag: string, error: unknown) {
-  const detail = errorMessage(error);
-  if (!failures.has(tag)) console.warn("Column Sections: " + tag, detail);
-  failures.set(tag, detail);
+export const available = (tag: NativeTag) => status(tag).state === "ready";
+
+function notify() {
+  for (const subscriber of subscribers) subscriber();
 }
+
+export function subscribeNative(callback: () => void): () => void {
+  subscribers.add(callback);
+  if (!watching) {
+    watching = true;
+    for (const tag of ["hui-sections-view", ...nativeTags]) {
+      if (!customElements.get(tag)) void customElements.whenDefined(tag).then(notify);
+    }
+  }
+  return () => {
+    subscribers.delete(callback);
+  };
+}
+
 export function withTimeout<T>(
   promise: PromiseLike<T> | T,
   ms: number,
@@ -58,29 +70,29 @@ export function withTimeout<T>(
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(Error(message)), ms);
     Promise.resolve(promise).then(
-      (v) => {
+      (value) => {
         clearTimeout(timer);
-        resolve(v);
+        resolve(value);
       },
-      (e) => {
+      (error) => {
         clearTimeout(timer);
-        reject(e);
+        reject(error);
       },
     );
   });
 }
+
 export function loadNativeSections(): Promise<boolean> {
-  if (registered()) return Promise.resolve(true);
-  if (nativeLoad) return nativeLoad;
-  attempts++;
+  if (customElements.get("hui-sections-view")) return Promise.resolve(true);
+  if (pending) return pending;
   loadError = "";
-  const run = (async () => {
+  pending = (async () => {
     await withTimeout(
       customElements.whenDefined("hui-view"),
       3000,
       "Native view host did not register",
     );
-    if (!registered()) {
+    if (!customElements.get("hui-sections-view")) {
       const loader = document.createElement("hui-view") as HTMLElement & {
         _createLayoutElement?: (config: object) => unknown;
       };
@@ -88,47 +100,36 @@ export function loadNativeSections(): Promise<boolean> {
         throw Error("Native view factory unavailable");
       loader._createLayoutElement({ type: "sections", sections: [], cards: [], badges: [] });
       await withTimeout(
-        Promise.all(
-          ["hui-sections-view", ...nativeTags].map((tag) => customElements.whenDefined(tag)),
-        ),
+        customElements.whenDefined("hui-sections-view"),
         7000,
-        "Native component registration timed out",
+        "Sections view registration timed out",
       );
     }
-    return registered();
-  })();
-  nativeLoad = run
-    .catch((e) => {
-      loadError = errorMessage(e);
+    return true;
+  })()
+    .catch((error) => {
+      loadError = errorMessage(error);
       console.warn("Column Sections: " + loadError);
       return false;
     })
     .finally(() => {
-      nativeLoad = null;
+      pending = undefined;
+      notify();
     });
-  return nativeLoad;
+  return pending;
 }
+
 export function loaderStatus() {
+  if (customElements.get("hui-sections-view"))
+    return { state: "ready", detail: "Sections view registered" };
+  if (pending) return { state: "loading", detail: "Sections view registration in progress" };
   return {
-    state: nativeReady()
-      ? "ready"
-      : nativeLoad
-        ? "loading"
-        : registered()
-          ? "incompatible"
-          : loadError
-            ? "failed"
-            : "missing",
-    detail: nativeReady()
-      ? "Native components registered"
-      : loadError || "Component registration " + (nativeLoad ? "in progress" : "incomplete"),
-    attempts,
+    state: loadError ? "failed" : "missing",
+    detail: loadError || "Sections view not registered",
   };
 }
+
 export function resetNativeChecks() {
-  if (nativeLoad) return false;
   checks.clear();
-  failures.clear();
   loadError = "";
-  return true;
 }

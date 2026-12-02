@@ -1,4 +1,4 @@
-import { available, reportFailure } from "./native-components";
+import { available } from "./native-components";
 import { sectionIndex, validatedSlot } from "./layout";
 import type { Lanes, SectionMove } from "./types";
 
@@ -18,6 +18,8 @@ export interface SortOptions<S extends SortState> {
   snapshot: () => S | null;
   readItem: (node: Element) => number | null;
   valid: (state: S) => boolean;
+  available?: () => boolean;
+  onFailure?: (error: unknown) => void;
   onStart?: () => void;
   onEnd?: (move: SectionMove | null, state: S | null, invalid: boolean) => void;
 }
@@ -41,6 +43,15 @@ export class ConnectedSort<S extends SortState = SortState> {
   readonly lists = new Map<Sortable, Entry>();
 
   constructor(readonly options: SortOptions<S>) {}
+
+  private available(): boolean {
+    return this.options.available?.() ?? available("ha-sortable");
+  }
+
+  private reportFailure(error: unknown): void {
+    if (this.options.onFailure) this.options.onFailure(error);
+    else console.warn("Column Sections: ha-sortable", error);
+  }
 
   attach(list: HTMLElement, col: number, mount?: (sort: Sortable) => void): Sortable {
     const sort: Sortable = document.createElement("ha-sortable");
@@ -77,7 +88,7 @@ export class ConnectedSort<S extends SortState = SortState> {
   enable(sort: Sortable, enabled: boolean): boolean {
     const entry = this.lists.get(sort);
     if (!entry) return false;
-    if (!available("ha-sortable")) {
+    if (!this.available()) {
       sort.setAttribute("disabled", "");
       if (entry.configured) {
         try {
@@ -100,7 +111,7 @@ export class ConnectedSort<S extends SortState = SortState> {
       sort.disabled = !enabled;
       return enabled;
     } catch (error) {
-      reportFailure("ha-sortable", error);
+      this.reportFailure(error);
       sort.setAttribute("disabled", "");
       try {
         sort.disabled = true;
@@ -118,7 +129,7 @@ export class ConnectedSort<S extends SortState = SortState> {
       try {
         sort.disabled = true;
       } catch (error) {
-        reportFailure("ha-sortable", error);
+        this.reportFailure(error);
       }
     }
     this.lists.delete(sort);
@@ -140,7 +151,7 @@ export class ConnectedSort<S extends SortState = SortState> {
   }
 
   private begin(entry: Entry): void {
-    if (this.active || !available("ha-sortable") || entry.sort.disabled) return;
+    if (this.active || !this.available() || entry.sort.disabled) return;
     const state = this.options.snapshot();
     if (!state || !Array.isArray(state.lanes[entry.col])) return;
     this.active = {

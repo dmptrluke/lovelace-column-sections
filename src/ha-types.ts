@@ -1,4 +1,5 @@
 import type { ViewConfig } from "./types";
+import type { NativeTag } from "./native-components";
 
 // Structural contracts for the Home Assistant frontend integration.
 export type ConfigPath = (string | number)[];
@@ -11,7 +12,7 @@ export interface HassContext {
 export interface LovelaceContext {
   config?: DashboardConfig;
   editMode?: boolean;
-  urlPath?: string;
+  urlPath?: string | null;
   saveConfig?: (config: DashboardConfig) => unknown;
   showToast?: (toast: { message: string; duration: number }) => void;
 }
@@ -50,9 +51,11 @@ export interface SectionHost {
   _sections: unknown[];
   sectionsReceived: boolean;
   sectionWaitExpired: boolean;
+  _path?: ConfigPath;
 }
 
 export interface SaveHost extends SectionHost {
+  readonly isConnected: boolean;
   _edit: boolean;
   _path: ConfigPath | undefined;
   _lovelace: LovelaceContext | undefined;
@@ -68,23 +71,22 @@ export interface AdapterHost extends SaveHost, Pick<EventTarget, "dispatchEvent"
   header: NativeElement | null;
   nativeFooter: NativeElement | null;
   sectionTimer: ReturnType<typeof setTimeout> | undefined;
-  nativeGeneration: number;
-  nativeWatching: boolean;
+  nativeSubscription: (() => void) | undefined;
+  nativeFailures: Map<NativeTag, string>;
   nativeCreateReady: boolean;
   nativeCreateError: string;
-  readonly isConnected: boolean;
   place(parent: HTMLElement, node: HTMLElement, index: number): void;
   step(wrapper: SectionWrapper, delta: number): void;
   count(): number;
   moveColumn(index: number, col: number, count: number): Promise<boolean>;
 }
 
-export interface SaveContext extends SaveHost {
-  _path: ConfigPath;
-  _lovelace: LovelaceContext & {
-    config: DashboardConfig;
-    saveConfig: NonNullable<LovelaceContext["saveConfig"]>;
-  };
+export interface SaveContext {
+  path: ConfigPath;
+  view: ViewConfig;
+  config: DashboardConfig;
+  lovelace: LovelaceContext;
+  save: (config: DashboardConfig) => unknown;
 }
 
 export interface CreateSectionDialog {

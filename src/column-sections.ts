@@ -2,6 +2,7 @@ import * as HA from "./ha-adapter";
 import * as editor from "./layout-editor";
 import { ConnectedSort } from "./connected-sort";
 import type { Sortable, SortState } from "./connected-sort";
+import type { NativeTag } from "./native-components";
 import type { Draft, Profile, ResolvedLayout, ViewConfig, ViewChange } from "./types";
 import type {
   AdapterHost,
@@ -63,8 +64,8 @@ export class Composition extends HTMLElement implements AdapterHost {
   nativeFooter: NativeElement | null = null;
   toolbar: HTMLDivElement | null = null;
   sectionTimer: ReturnType<typeof setTimeout> | undefined;
-  nativeGeneration = 0;
-  nativeWatching = false;
+  nativeSubscription: (() => void) | undefined;
+  nativeFailures = new Map<NativeTag, string>();
   nativeCreateReady = false;
   nativeCreateError = "";
   saving = false;
@@ -81,10 +82,18 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.root = this.attachShadow({ mode: "open" });
     this.mainSort = new ConnectedSort<MainSortState>({
       group: this.sortGroup,
+      available: () => HA.available(this, "ha-sortable"),
+      onFailure: (error) => HA.reportFailure(this, "ha-sortable", error),
       itemSelector: ".section",
       handleSelector: ".handle",
       snapshot: () => {
-        if (!this.config || !this._edit || this.saving || HA.sectionState(this).state !== "ready")
+        if (
+          !this.config ||
+          !this._edit ||
+          this.saving ||
+          !HA.canSave(this) ||
+          HA.sectionState(this).state !== "ready"
+        )
           return null;
         const profile = this.profile();
         const { columns } = resolveLayout(this.config, profile);
@@ -121,6 +130,8 @@ export class Composition extends HTMLElement implements AdapterHost {
     });
     this.draftSort = new ConnectedSort<DraftSortState>({
       group: this.sortGroup + "-layout",
+      available: () => HA.available(this, "ha-sortable"),
+      onFailure: (error) => HA.reportFailure(this, "ha-sortable", error),
       itemSelector: ".layout-item",
       handleSelector: ".layout-handle",
       snapshot: () =>
@@ -215,6 +226,7 @@ export class Composition extends HTMLElement implements AdapterHost {
   set path(p: ConfigPath | undefined) {
     if (JSON.stringify(p) !== JSON.stringify(this._path)) this.mainSort.cancel();
     this._path = p;
+    HA.watchSections(this);
     this.schedule();
   }
   get path() {
@@ -329,8 +341,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.creatingSection = true;
     this.schedule();
     try {
-      await HA.openNativeSection(this, profile, col);
-      this.notice.textContent = "";
+      if (await HA.openNativeSection(this, profile, col)) this.notice.textContent = "";
     } catch (e) {
       this.nativeCreateError = errorMessage(e);
       console.warn("Column Sections: native Add section unavailable", e);
@@ -490,7 +501,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       this.toolbar = bar;
     }
     for (const col of this._cols) {
-      if (ready && HA.available("ha-sortable")) {
+      if (ready && HA.available(this, "ha-sortable")) {
         try {
           if (!col.sortable)
             col.sortable = this.mainSort.attach(col, col.index, (sort) => {
@@ -504,7 +515,7 @@ export class Composition extends HTMLElement implements AdapterHost {
             });
           this.mainSort.enable(col.sortable, !this.saving);
         } catch (e) {
-          HA.reportFailure("ha-sortable", e);
+          HA.reportFailure(this, "ha-sortable", e);
         }
       }
       const add = col.add ?? this.makeAddButton(col);
@@ -520,7 +531,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       requiredElement(add, ".add-section-label").textContent = text;
       add.toggleAttribute("data-fallback", !!this.nativeCreateError || !!this.creatingSection);
     }
-    const sortable = ready && HA.available("ha-sortable");
+    const sortable = ready && HA.available(this, "ha-sortable");
     if (!sortable) for (const col of this._cols) this.unwrapColumn(col);
     for (const w of this._wrappers.values()) {
       if (!w.controls) this.makeSectionControls(w);
@@ -528,7 +539,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       if (!controls || !select || !fallback) continue;
       w.node.dataset.sectionIndex = String(w.index);
       HA.itemData(w.node, w.index);
-      HA.sectionEditor(w, this, this.config.sections?.[w.index] || {});
+      HA.sectionEditor(w, this, this.config.sections?.[w.index] || {}, ready);
       if (w.sig !== String(count)) {
         select.replaceChildren(
           ...Array.from({ length: count }, (_, i) => new Option("Column " + (i + 1), String(i))),
@@ -625,14 +636,14 @@ export class Composition extends HTMLElement implements AdapterHost {
       );
     else if (sectionStatus.state === "loading" && c.sections?.length)
       issues.push("Loading sections…");
-    if (c.footer?.card && !HA.available("hui-view-footer"))
+    if (c.footer?.card && !HA.available(this, "hui-view-footer"))
       issues.push("Native footer unavailable.");
-    if (c.header?.card && !HA.available("hui-view-header"))
+    if (c.header?.card && !HA.available(this, "hui-view-header"))
       issues.push("Native header unavailable.");
     if (this._edit && sectionStatus.state === "ready") {
-      if (!HA.available("hui-section-edit-mode"))
+      if (!HA.available(this, "hui-section-edit-mode"))
         issues.push("Native section editor unavailable; layout controls remain available.");
-      if (!HA.available("ha-sortable"))
+      if (!HA.available(this, "ha-sortable"))
         issues.push("Drag and drop unavailable; use movement controls.");
     }
     requiredElement(this.root, ".compat-warning").textContent = issues.join(" ");

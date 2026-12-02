@@ -223,7 +223,7 @@ export function renderLayout(this: Composition) {
       const handle = iconElement("mdi:drag");
       handle.className = "layout-handle";
       handle.setAttribute("aria-hidden", "true");
-      handle.hidden = !HA.available("ha-sortable");
+      handle.hidden = !HA.available(this, "ha-sortable");
       const title = document.createElement("span");
       title.className = "layout-item-title";
       title.textContent = this.layoutLabel(index);
@@ -297,7 +297,9 @@ export function refreshCompatibility(this: Composition) {
   }
   requiredElement<HTMLButtonElement>(d, ".compat-retry").disabled =
     report.loader.state === "loading" ||
-    (report.loader.state === "ready" && !this.nativeCreateError);
+    (report.loader.state === "ready" &&
+      !this.nativeCreateError &&
+      Object.values(report.components).every((component) => component.state === "ready"));
   requiredElement<HTMLButtonElement>(d, ".layout-save").disabled =
     !!this.layoutSaving ||
     report.sections.state !== "ready" ||
