@@ -279,9 +279,6 @@ function setHass(host: AdapterHost, hass: HassContext | undefined) {
   update(host.nativeFooter, "hui-view-footer");
   for (const wrapper of host._wrappers.values()) update(wrapper.editor, "hui-section-edit-mode");
 }
-function itemData(el: HTMLElement, index: number) {
-  Object.assign(el, { sortableData: index });
-}
 function observeNative(host: AdapterHost) {
   host.nativeSubscription ??= subscribeNative(() => host.schedule());
   void loadNativeSections();
@@ -478,7 +475,6 @@ export {
   sectionEditor,
   updateView,
   setHass,
-  itemData,
   reportFailure,
   openNativeSection,
   sectionAppendFromDialog,

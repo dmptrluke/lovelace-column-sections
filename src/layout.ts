@@ -202,9 +202,3 @@ export function validatedSlot(order: number[], expected: number[], from: number)
     return null;
   return expected.every((index, i) => order[i < slot ? i : i + 1] === index) ? slot : null;
 }
-
-export function sectionIndex(value: unknown): number | null {
-  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
-  const index = Number(value);
-  return Number.isSafeInteger(index) && index >= 0 ? index : null;
-}

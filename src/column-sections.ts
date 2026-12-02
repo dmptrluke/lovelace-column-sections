@@ -1,9 +1,9 @@
 import * as HA from "./ha-adapter";
 import * as editor from "./layout-editor";
-import { ConnectedSort } from "./connected-sort";
-import type { Sortable, SortState } from "./connected-sort";
+import { ConnectedSort, identify } from "./connected-sort";
+import type { SortState } from "./connected-sort";
 import type { NativeTag } from "./native-components";
-import type { Draft, Profile, ResolvedLayout, ViewConfig, ViewChange } from "./types";
+import type { Draft, Profile, ResolvedLayout, SectionMove, ViewConfig, ViewChange } from "./types";
 import type {
   AdapterHost,
   ConfigPath,
@@ -12,19 +12,11 @@ import type {
   NativeElement,
   SectionWrapper,
 } from "./ha-types";
-import { requiredElement, errorMessage } from "./dom";
-import {
-  activeProfile,
-  profileCount,
-  resolveLayout,
-  moveSection,
-  moveInColumns,
-  sectionIndex,
-} from "./layout";
+import { requiredElement, errorMessage, place } from "./dom";
+import { activeProfile, profileCount, resolveLayout, moveSection, moveInColumns } from "./layout";
 import { viewTemplate } from "./styles";
 let sortableSequence = 0;
 interface MainSortState extends SortState {
-  count: number;
   profile: Profile;
   snapshot: string;
 }
@@ -35,7 +27,6 @@ interface ColumnElement extends HTMLDivElement {
   index: number;
   lane: HTMLDivElement;
   add: HTMLButtonElement | null;
-  sortable: Sortable | null;
 }
 export class Composition extends HTMLElement implements AdapterHost {
   config!: ViewConfig;
@@ -90,6 +81,8 @@ export class Composition extends HTMLElement implements AdapterHost {
           !this.config ||
           !this._edit ||
           this.saving ||
+          this.creatingSection ||
+          this.layoutDraft ||
           !HA.canSave(this) ||
           HA.sectionState(this).state !== "ready"
         )
@@ -97,28 +90,25 @@ export class Composition extends HTMLElement implements AdapterHost {
         const profile = this.profile();
         const { columns } = resolveLayout(this.config, profile);
         return {
-          count: columns.length,
           profile,
           snapshot: JSON.stringify(this.config.sections),
           lanes: columns,
         };
       },
-      readItem: (n) =>
-        [...this._wrappers.values()].some((w) => w.node === n)
-          ? sectionIndex(n.getAttribute("data-section-index"))
-          : null,
       valid: (s) =>
         this.isConnected &&
         this._edit &&
-        this.count() === s.count &&
+        !this.saving &&
+        !this.layoutDraft &&
+        HA.canSave(this) &&
+        this.count() === s.lanes.length &&
         this.profile() === s.profile &&
         JSON.stringify(this.config.sections) === s.snapshot,
       onStart: () => this.setAttribute("sorting", ""),
       onEnd: (move, state, invalid) => {
         this.removeAttribute("sorting");
         if (!this.isConnected) return;
-        if (move && state)
-          this.move(move.from, move.col, move.slot, state.count, state.snapshot, state.profile);
+        if (move && state) void this.commitMove(move, state);
         else {
           if (invalid)
             this.notice.textContent =
@@ -134,22 +124,25 @@ export class Composition extends HTMLElement implements AdapterHost {
       itemSelector: ".layout-item",
       handleSelector: ".layout-handle",
       snapshot: () =>
-        this.layoutDraft && !this.layoutSaving
+        this.layoutDraft && !this.layoutSaving && this._edit
           ? {
               profile: this.layoutProfile,
               lanes: this.layoutDraft[this.layoutProfile].map((l) => l.slice()),
             }
           : null,
-      readItem: (n) =>
-        n.classList.contains("layout-item") && !n.classList.contains("sortable-fallback")
-          ? sectionIndex(n.getAttribute("data-index"))
-          : null,
       valid: (s) =>
+        this.isConnected &&
+        this._edit &&
         !!this.layoutDraft &&
+        !this.layoutSaving &&
         s.profile === this.layoutProfile &&
         JSON.stringify(s.lanes) === JSON.stringify(this.layoutDraft[s.profile]),
       onEnd: (move, state) => {
         if (!this.layoutDraft) return;
+        if (!this._edit) {
+          this.closeLayout(true);
+          return;
+        }
         if (move && state) moveInColumns(this.layoutDraft[state.profile], move);
         this.renderLayout();
       },
@@ -176,13 +169,13 @@ export class Composition extends HTMLElement implements AdapterHost {
   disconnectedCallback() {
     this.closeLayout(true);
     HA.stopObserving(this);
-    this.mainSort.cancel();
     this.removeAttribute("sorting");
     this.ro.disconnect();
     this.unmountEditor();
   }
   setConfig(c: ViewConfig) {
-    this.mainSort.cancel();
+    this.mainSort.invalidate();
+    this.draftSort.invalidate();
     this.config = c;
     HA.watchSections(this);
     this.schedule();
@@ -190,7 +183,7 @@ export class Composition extends HTMLElement implements AdapterHost {
   set sections(s: unknown) {
     const next: unknown[] = Array.isArray(s) ? s : [];
     if (next.length !== this._sections.length || next.some((el, i) => el !== this._sections[i]))
-      this.mainSort.cancel();
+      this.mainSort.invalidate();
     this.sectionsReceived = Array.isArray(s);
     this._sections = next;
     HA.watchSections(this);
@@ -213,11 +206,16 @@ export class Composition extends HTMLElement implements AdapterHost {
     return this._hass;
   }
   set lovelace(v: LovelaceContext | undefined) {
+    if (this._lovelace?.urlPath !== v?.urlPath || this._lovelace?.saveConfig !== v?.saveConfig) {
+      this.mainSort.invalidate();
+      this.draftSort.invalidate();
+    }
     this._lovelace = v;
     this._edit = !!v?.editMode;
     if (!this._edit) {
-      this.mainSort.cancel();
-      this.closeLayout(true);
+      this.mainSort.invalidate();
+      this.draftSort.invalidate();
+      if (!this.layoutDrag) this.closeLayout(true);
     }
     this.schedule();
   }
@@ -225,7 +223,10 @@ export class Composition extends HTMLElement implements AdapterHost {
     return this._lovelace;
   }
   set path(p: ConfigPath | undefined) {
-    if (JSON.stringify(p) !== JSON.stringify(this._path)) this.mainSort.cancel();
+    if (JSON.stringify(p) !== JSON.stringify(this._path)) {
+      this.mainSort.invalidate();
+      this.draftSort.invalidate();
+    }
     this._path = p;
     HA.watchSections(this);
     this.schedule();
@@ -241,20 +242,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       if (this.isConnected && this.config && !this.drag) this.renderView();
     });
   }
-  place(parent: HTMLElement, node: HTMLElement, i: number) {
-    const before = parent.children[i] || null;
-    if (before === node) return;
-    const movable = parent as HTMLElement & {
-      moveBefore?: (node: Node, before: Node | null) => void;
-    };
-    if (movable.moveBefore && parent.isConnected && node.isConnected) {
-      try {
-        movable.moveBefore(node, before);
-        return;
-      } catch {}
-    }
-    parent.insertBefore(node, before);
-  }
+  readonly place = place;
   capacity() {
     const style = getComputedStyle(this);
     const gap = parseFloat(style.getPropertyValue("--column-gap")) || 32;
@@ -320,19 +308,16 @@ export class Composition extends HTMLElement implements AdapterHost {
       this.schedule();
     }
   }
-  move(
-    index: number,
-    col: number,
-    slot: number,
-    count: number,
-    snapshot = JSON.stringify(this.config.sections),
-    profile = this.profile(),
-  ) {
-    return this.save((v) => {
-      if (JSON.stringify(v.sections) !== snapshot || profileCount(v, profile) !== count)
+  async commitMove(move: SectionMove, state: MainSortState) {
+    await this.save((view) => {
+      if (
+        JSON.stringify(view.sections) !== state.snapshot ||
+        profileCount(view, state.profile) !== state.lanes.length
+      )
         throw Error("Layout changed during move");
-      return moveSection(v, profile, { from: index, col, slot });
+      return moveSection(view, state.profile, move);
     });
+    this.schedule();
   }
   makeColumn(index: number): ColumnElement {
     const lane = document.createElement("div");
@@ -341,7 +326,6 @@ export class Composition extends HTMLElement implements AdapterHost {
       index,
       lane,
       add: null,
-      sortable: null,
     });
     col.className = "column";
     lane.append(col);
@@ -377,17 +361,9 @@ export class Composition extends HTMLElement implements AdapterHost {
     col.add = add;
     return add;
   }
-  unwrapColumn(col: ColumnElement) {
-    if (!col.sortable) return;
-    const sort = col.sortable;
-    this.mainSort.detach(sort);
-    this.place(col.lane, col, 0);
-    sort.remove();
-    col.sortable = null;
-  }
   unmountEditor() {
+    this.mainSort.clear();
     for (const col of this._cols) {
-      this.unwrapColumn(col);
       col.add?.remove();
       col.add = null;
     }
@@ -410,36 +386,15 @@ export class Composition extends HTMLElement implements AdapterHost {
       this.toolbar = bar;
     }
     const sortable = ready && HA.available(this, "ha-sortable");
+    const enabled = !this.saving && !this.layoutDraft && !this.creatingSection;
     for (const w of this._wrappers.values()) {
-      w.node.dataset.sectionIndex = String(w.index);
-      HA.itemData(w.node, w.index);
-      HA.sectionEditor(
-        w,
-        this,
-        this.config.sections?.[w.index] || {},
-        ready,
-        sortable && !this.saving,
-      );
+      identify(w.node, w.index);
+      HA.sectionEditor(w, this, this.config.sections?.[w.index] || {}, ready, sortable && enabled);
     }
-    const draggable = sortable && HA.available(this, "hui-section-edit-mode");
+    if (sortable && HA.available(this, "hui-section-edit-mode"))
+      this.mainSort.sync(this._cols, enabled);
+    else this.mainSort.clear();
     for (const col of this._cols) {
-      if (draggable) {
-        try {
-          if (!col.sortable)
-            col.sortable = this.mainSort.attach(col, col.index, (sort) => {
-              this.place(col.lane, sort, 0);
-              try {
-                this.place(sort, col, 0);
-              } catch (e) {
-                this.place(col.lane, col, 0);
-                throw e;
-              }
-            });
-          this.mainSort.enable(col.sortable, !this.saving);
-        } catch (e) {
-          HA.reportFailure(this, "ha-sortable", e);
-        }
-      }
       const add = col.add ?? this.makeAddButton(col);
       const text = this.creatingSection
         ? "Loading…"
@@ -455,9 +410,6 @@ export class Composition extends HTMLElement implements AdapterHost {
       add.title = this.nativeCreateError || text;
       requiredElement(add, ".add-section-label").textContent = text;
       add.toggleAttribute("data-loading", this.creatingSection);
-    }
-    if (!draggable || !HA.available(this, "ha-sortable")) {
-      for (const col of this._cols) this.unwrapColumn(col);
     }
   }
   openLayout() {
@@ -521,11 +473,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     };
     columns.forEach((indices, col) => placeLane(indices, this._cols[col], col));
     placeLane(footer, this.footer, -1);
-    while (this._cols.length > count) {
-      const col = this._cols.pop()!;
-      this.unwrapColumn(col);
-      col.lane.remove();
-    }
+    while (this._cols.length > count) this._cols.pop()!.lane.remove();
   }
   updateDiagnostics(sectionStatus: ReturnType<typeof HA.sectionState>, ready: boolean) {
     const issues: string[] = [];
@@ -548,6 +496,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     requiredElement(this.root, ".compat-warning").textContent = issues.join(" ");
   }
   renderView() {
+    if (this.drag) return;
     const layout = resolveLayout(this.config, this.profile());
     const count = layout.columns.length;
     this.toggleAttribute("editing", this._edit);

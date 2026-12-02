@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { beforeAll, afterEach, it, expect, vi } from "vitest";
-import { ConnectedSort } from "../src/connected-sort";
+import { ConnectedSort, identify } from "../src/connected-sort";
+
 class FakeSortable extends HTMLElement {
   disabled = true;
   group = "";
@@ -10,134 +11,222 @@ class FakeSortable extends HTMLElement {
   options = {};
 }
 beforeAll(() => customElements.define("ha-sortable", FakeSortable));
-afterEach(() => {
-  document.body.replaceChildren();
-});
+afterEach(() => document.body.replaceChildren());
+
 function setup() {
-  let valid = true;
-  const onEnd = vi.fn(),
-    onStart = vi.fn(),
-    state = { lanes: [[0, 1], [2], []] };
+  let valid = true,
+    available = true;
+  const state = { lanes: [[0, 1], [2], []] };
+  const onStart = vi.fn(),
+    onEnd = vi.fn();
   const sort = new ConnectedSort({
     group: "test",
     itemSelector: ".section",
     handleSelector: ".handle",
     snapshot: () => state,
-    readItem: (n) => (n.hasAttribute("data-index") ? Number(n.getAttribute("data-index")) : null),
     valid: () => valid,
+    available: () => available,
     onStart,
     onEnd,
   });
   const lists = state.lanes.map((lane) => {
     const list = document.createElement("div");
-    for (const i of lane) {
+    for (const index of lane) {
       const item = document.createElement("div");
-      item.dataset.index = String(i);
+      item.className = "section";
+      identify(item, index);
       list.append(item);
     }
+    document.body.append(list);
     return list;
   });
-  const elements = lists.map((list, i) => {
-    const el = sort.attach(list, i);
-    document.body.append(el);
-    sort.enable(el, true);
-    return el;
-  });
-  const event = (col: number, name: string, detail: object = {}) =>
+  sort.sync(lists, true);
+  const elements = lists.map((list) => list.parentElement as FakeSortable);
+  const event = (col: number, name: string, detail?: object) =>
     elements[col].dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
+  let item: Element, placeholder: Comment;
+  const start = (index = 0) => {
+    item = lists[0].children[index];
+    placeholder = document.createComment("sort-placeholder");
+    item.after(placeholder);
+    event(0, "drag-start");
+  };
   const finish = async () => {
     event(0, "drag-end");
+    placeholder?.replaceWith(item);
     await Promise.resolve();
+  };
+  const drop = (col: number, slot: number, from = 0) => {
+    start(from);
+    const siblings = [...lists[col].children].filter((node) => node !== item);
+    lists[col].insertBefore(item, siblings[slot] ?? null);
+    if (col === 0) event(0, "item-moved", { oldIndex: from, newIndex: slot });
+    else {
+      event(col, "item-added", { index: slot, data: from, item });
+      event(0, "item-removed", { index: from });
+    }
   };
   return {
     sort,
     lists,
     elements,
     event,
+    start,
     finish,
-    onEnd,
+    drop,
     onStart,
+    onEnd,
     state,
-    invalidate: () => {
+    stale: () => {
       valid = false;
+    },
+    unavailable: () => {
+      available = false;
     },
   };
 }
-it("starts once and configures rollback", () => {
+it("mounts once and enables native rollback", () => {
   const x = setup();
-  expect((x.elements[0] as FakeSortable).rollback).toBe(true);
-  x.event(0, "drag-start");
+  expect(x.elements.every((el) => el.rollback && !el.disabled)).toBe(true);
+  x.sort.sync(x.lists, true);
+  expect(x.lists.map((l) => l.parentElement)).toEqual(x.elements);
+  x.start();
   x.event(0, "drag-start");
   expect(x.onStart).toHaveBeenCalledTimes(1);
 });
-it("reorders within a column", async () => {
+it.each([
+  [0, 1],
+  [1, 1],
+  [2, 0],
+])("commits one move to column %i slot %i after rollback", async (col, slot) => {
   const x = setup();
-  x.event(0, "drag-start");
+  const original = x.lists.map((l) => [...l.children]);
+  x.drop(col, slot);
+  x.onEnd.mockImplementation(() => expect(x.lists.map((l) => [...l.children])).toEqual(original));
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col, slot }, x.state, false);
+  expect(x.sort.active).toBe(false);
+});
+it("does not commit a drag without movement", async () => {
+  const x = setup();
+  x.start();
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, false);
+});
+it("invalidates without releasing the render lock", async () => {
+  const x = setup();
+  x.drop(1, 1);
+  x.sort.invalidate();
+  expect(x.sort.active).toBe(true);
+  x.sort.sync(x.lists.slice(0, 1), false);
+  expect(x.lists.map((l) => l.parentElement)).toEqual(x.elements);
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+it("rejects a stale snapshot", async () => {
+  const x = setup();
+  x.drop(0, 1);
+  x.stale();
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+it("rejects incorrect native destination index", async () => {
+  const x = setup();
+  x.start();
   x.lists[0].append(x.lists[0].children[0]);
-  x.event(0, "item-moved", { oldIndex: 0 });
+  x.event(0, "item-moved", { oldIndex: 0, newIndex: 0 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledWith({ from: 0, col: 0, slot: 1 }, x.state, false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
 });
-it.each([1, 2])("moves between columns to lane %i", async (col) => {
+it("rejects multiple drop proposals", async () => {
   const x = setup();
-  x.event(0, "drag-start");
-  const item = x.lists[0].children[0];
-  x.lists[col].append(item);
-  x.event(col, "item-added", { data: 0, item });
+  x.drop(0, 1);
+  x.event(0, "item-moved", { oldIndex: 0, newIndex: 1 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledWith({ from: 0, col, slot: col === 1 ? 1 : 0 }, x.state, false);
-});
-it("rejects stale state", async () => {
-  const x = setup();
-  x.event(0, "drag-start");
-  x.lists[0].append(x.lists[0].children[0]);
-  x.event(0, "item-moved", { oldIndex: 0 });
-  x.invalidate();
-  await x.finish();
-  expect(x.onEnd).toHaveBeenCalledWith(null, x.state, true);
-});
-it("rejects mismatched identity", async () => {
-  const x = setup();
-  x.event(0, "drag-start");
-  x.event(1, "item-added", { data: 0, item: x.lists[1].children[0] });
-  await x.finish();
-  expect(x.onEnd).toHaveBeenCalledWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
 });
 it("ignores nested events", () => {
   const x = setup();
   x.lists[0].dispatchEvent(new CustomEvent("drag-start", { bubbles: true, composed: true }));
   expect(x.onStart).not.toHaveBeenCalled();
 });
-it("cancels and detaches listeners", async () => {
+it("clears wrappers and listeners when the view is torn down", async () => {
   const x = setup();
-  x.event(0, "drag-start");
-  x.sort.detach(x.elements[0]);
+  x.start();
+  x.sort.clear();
+  expect(x.sort.active).toBe(false);
+  expect(x.lists.every((l) => l.parentElement === document.body)).toBe(true);
+  expect(x.elements.every((el) => el.disabled && !el.isConnected)).toBe(true);
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledTimes(1);
-  expect(x.onEnd).toHaveBeenCalledWith(null, null, false);
   x.event(0, "drag-start");
   expect(x.onStart).toHaveBeenCalledTimes(1);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
 });
-it("clears all registrations", () => {
+it("restores normal lists when native capability disappears", () => {
   const x = setup();
-  x.sort.clear();
-  expect(x.sort.lists.size).toBe(0);
-  expect(x.elements.every((e) => e.disabled)).toBe(true);
+  x.unavailable();
+  expect(x.sort.sync(x.lists, true)).toBe(false);
+  expect(x.lists.every((l) => l.parentElement === document.body)).toBe(true);
 });
-
-it.each([null, "", false, " ", NaN])("rejects an invalid cross-column index: %s", async (data) => {
+it.each([null, "", false, "0", NaN, -1, 1.5])("rejects invalid item identity %s", async (data) => {
   const x = setup();
-  x.event(0, "drag-start");
+  x.start();
   const item = x.lists[0].children[0];
   x.lists[1].append(item);
-  x.event(1, "item-added", { data, item });
+  x.event(1, "item-added", { data, item, index: 1 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
 });
-it("rejects malformed item references", async () => {
+it("rejects an item reference that is not in the destination", async () => {
   const x = setup();
-  x.event(0, "drag-start");
-  x.event(1, "item-added", { data: 0, item: {} });
+  x.start();
+  x.event(1, "item-added", { data: 0, item: x.lists[0].children[0], index: 1 });
   await x.finish();
-  expect(x.onEnd).toHaveBeenCalledWith(null, x.state, true);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+it("preserves hidden section indices", async () => {
+  const x = setup();
+  (x.lists[0].children[0] as HTMLElement).hidden = true;
+  x.drop(1, 0, 1);
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 1, col: 1, slot: 0 }, x.state, false);
+});
+it("rejects a failed native rollback", async () => {
+  const x = setup();
+  x.drop(1, 1);
+  x.event(0, "drag-end");
+  await Promise.resolve();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+it("removes obsolete wrappers and retains existing lists", () => {
+  const x = setup();
+  x.sort.sync(x.lists.slice(0, 2), true);
+  expect(x.elements[2].isConnected).toBe(false);
+  expect(x.lists[2].parentElement).toBe(document.body);
+  expect(x.lists[0].parentElement).toBe(x.elements[0]);
+});
+
+it("accepts the native fallback ghost during drag-start", async () => {
+  const x = setup();
+  const ghost = x.lists[0].children[0].cloneNode(true) as HTMLElement;
+  ghost.classList.add("sortable-fallback");
+  x.lists[0].append(ghost);
+  x.start();
+  ghost.remove();
+  const item = x.lists[0].children[0];
+  x.lists[1].append(item);
+  x.event(1, "item-added", { index: 1, data: 0, item });
+  x.event(0, "item-removed", { index: 0 });
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 1, slot: 1 }, x.state, false);
+});
+it("holds the render lock even when the initial list fails validation", async () => {
+  const x = setup();
+  const unknown = document.createElement("div");
+  x.lists[0].append(unknown);
+  x.start();
+  expect(x.sort.active).toBe(true);
+  unknown.remove();
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
 });

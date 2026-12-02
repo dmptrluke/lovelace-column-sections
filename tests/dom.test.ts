@@ -1,13 +1,14 @@
+// @vitest-environment jsdom
 import { it, expect } from "vitest";
-import { sectionIndex } from "../src/layout";
+import { place } from "../src/dom";
 
-it("accepts numeric section indices", () => {
-  expect(sectionIndex(0)).toBe(0);
-  expect(sectionIndex("2")).toBe(2);
+it("moves an existing element to its requested position", () => {
+  const parent = document.createElement("div");
+  const a = document.createElement("div"),
+    b = document.createElement("div");
+  parent.append(a, b);
+  place(parent, b, 0);
+  expect([...parent.children]).toEqual([b, a]);
+  place(parent, b, 0);
+  expect([...parent.children]).toEqual([b, a]);
 });
-it.each([null, undefined, "", " ", false, NaN, Infinity, -1, 1.5, {}])(
-  "rejects invalid section indices: %s",
-  (value) => {
-    expect(sectionIndex(value)).toBeNull();
-  },
-);

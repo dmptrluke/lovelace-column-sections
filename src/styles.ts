@@ -45,7 +45,7 @@ export const viewTemplate = `<style>
    .layout-item-controls .layout-icon{min-width:26px;min-height:28px}
    .layout-error{color:var(--error-color);font-size:13px;min-height:0}
    .layout-error:empty{display:none}
-   .compat-report{font-size:13px;color:var(--secondary-text-color)}.compat-report summary{cursor:pointer;padding:6px 0}.compat-report dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;margin:10px 0}.compat-report dt,.compat-report dd{margin:0;overflow-wrap:anywhere}.compat-report dd{text-align:right}.compat-report .compat-detail{grid-column:1/-1;font-size:12px;margin-bottom:4px}.compat-report .compat-actions{display:flex;flex-wrap:wrap;gap:8px}.compat-report [data-state="ready"]{color:var(--success-color,var(--primary-text-color))}.compat-report [data-state="incompatible"],.compat-report [data-state="failed"]{color:var(--error-color)}.compat-warning{font-size:13px;color:var(--secondary-text-color);margin-top:8px}.compat-warning:empty{display:none}
+   .compat-warning,.layout-status{font-size:13px;color:var(--secondary-text-color);margin-top:8px}.compat-warning:empty,.layout-status:empty{display:none}
    .layout-actions{border-top:1px solid var(--divider-color);justify-content:flex-end}
    .layout-dialog .sortable-ghost{opacity:.4;outline:2px solid var(--primary-color)}
    @media(max-width:600px){.layout-body{padding:0 14px 14px}.layout-head,.layout-actions{padding:16px 14px}.layout-board{grid-template-columns:repeat(var(--draft-count,3),minmax(150px,1fr))}}

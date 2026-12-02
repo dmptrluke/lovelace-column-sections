@@ -1,4 +1,5 @@
 import * as HA from "./ha-adapter";
+import { identify } from "./connected-sort";
 import { createDraft, changeColumnCount, applyDraft, moveInColumns, removeColumn } from "./layout";
 import { profiles, limits } from "./types";
 import type { Composition } from "./column-sections";
@@ -8,6 +9,7 @@ export function openLayout(this: Composition) {
     !this.config ||
     !this._edit ||
     this.saving ||
+    this.creatingSection ||
     this.layoutSaving ||
     this.drag ||
     this.layoutDraft
@@ -48,9 +50,10 @@ export function openLayout(this: Composition) {
   };
   this.renderLayout();
   dialog.showModal();
+  this.schedule();
 }
 export function closeLayout(this: Composition, force = false) {
-  if (this.layoutSaving && !force) return;
+  if ((this.layoutSaving || this.layoutDrag) && !force) return;
   const dialog = this.layoutDialog;
   this.layoutDraft = null;
   this.draftSort.clear();
@@ -59,6 +62,7 @@ export function closeLayout(this: Composition, force = false) {
     if (dialog.open) dialog.close();
     dialog.remove();
   }
+  this.schedule();
 }
 export async function saveLayout(this: Composition) {
   if (!this.layoutDraft || !this.layoutDialog || this.layoutDrag || this.layoutSaving) return;
@@ -203,8 +207,7 @@ export function renderLayout(this: Composition) {
     lane.forEach((index, slot) => {
       const item = document.createElement("div");
       item.className = "layout-item";
-      item.dataset.index = String(index);
-      HA.itemData(item, index);
+      identify(item, index);
       const top = document.createElement("div");
       top.className = "layout-item-top";
       const handle = iconElement("mdi:drag");
@@ -253,31 +256,12 @@ export function renderLayout(this: Composition) {
 }
 export function refreshLayoutControls(this: Composition, ready: boolean) {
   const dialog = this.layoutDialog;
-  if (!dialog) return;
-  if (!this.layoutDrag) {
-    for (const [col, panel] of [
-      ...dialog.querySelectorAll<HTMLElement>(".layout-lane"),
-    ].entries()) {
-      const list = requiredElement<HTMLElement>(panel, ".layout-list");
-      const mounted = list.parentElement as HTMLElement;
-      if (mounted === panel && HA.available(this, "ha-sortable")) {
-        try {
-          panel.append(this.draftSort.attach(list, col));
-        } catch (error) {
-          HA.reportFailure(this, "ha-sortable", error);
-          panel.append(list);
-        }
-      }
-    }
-    for (const sort of this.draftSort.lists.keys()) this.draftSort.enable(sort, !this.layoutSaving);
-    if (!HA.available(this, "ha-sortable")) {
-      for (const [sort, entry] of this.draftSort.lists) {
-        sort.parentElement?.insertBefore(entry.list, sort);
-        this.draftSort.detach(sort);
-        sort.remove();
-      }
-    }
-  }
+  if (!dialog || this.layoutDrag) return;
+
+  this.draftSort.sync(
+    [...dialog.querySelectorAll<HTMLElement>(".layout-list")],
+    !this.layoutSaving,
+  );
   const sortable = HA.available(this, "ha-sortable");
   requiredElement(dialog, ".layout-status").textContent = !ready
     ? "Layout saving unavailable: dashboard context or section content is incomplete."
