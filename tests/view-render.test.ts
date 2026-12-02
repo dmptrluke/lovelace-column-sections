@@ -200,3 +200,24 @@ it("does not recreate native chrome on an unchanged render", async () => {
   expect(x.host.header).toBe(header);
   expect(x.host.nativeFooter).toBe(footer);
 });
+
+it("reconciles a changed responsive profile even at the same host width", async () => {
+  const x = setup();
+  await flush();
+  x.changeWidth(1200);
+  await flush();
+  const capacity = vi.spyOn(x.host, "capacity").mockReturnValue(2);
+  x.changeWidth(1200, 300);
+  await flush();
+  expect(capacity).toHaveBeenCalled();
+  expect(x.host.root.querySelectorAll(".column")).toHaveLength(2);
+  for (const section of x.sections) expect(section.getRootNode()).toBe(x.host.root);
+});
+it("renders duplicate section elements only once", async () => {
+  const x = setup();
+  x.host.sections = [x.sections[0], x.sections[0], x.sections[2]];
+  await flush();
+  expect(x.host.root.querySelectorAll(".section")).toHaveLength(2);
+  expect(x.host._wrappers.size).toBe(2);
+  expect(x.sections[1].isConnected).toBe(false);
+});

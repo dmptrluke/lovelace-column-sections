@@ -143,7 +143,7 @@ function watchUpdate(el: NativeElement, host: NativeHost, tag: NativeTag, onUpda
   }
   const observation: UpdateObservation = {
     promise,
-    onUpdate: onUpdate ?? (current?.connection === host.connection ? current.onUpdate : undefined),
+    onUpdate,
     connection: host.connection,
   };
   watchedUpdates.set(el, observation);

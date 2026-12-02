@@ -13,6 +13,7 @@ beforeAll(() => {
   );
   customElements.define("test-drag-view", Composition);
   customElements.define("hui-sections-view", class extends HTMLElement {});
+  customElements.define("hui-section", class extends HTMLElement {});
   customElements.define(
     "ha-sortable",
     class extends HTMLElement {
@@ -57,7 +58,11 @@ function setup() {
   host.hass = {};
   const saveConfig = vi.fn(async () => {});
   host.lovelace = { config: { views: [config] }, editMode: true, saveConfig };
-  const sections = [document.createElement("div"), document.createElement("div")];
+  const sections = [0, 1].map((index) =>
+    Object.assign(document.createElement("hui-section"), {
+      path: ["views", 0, "sections", index],
+    }),
+  );
   host.sections = sections;
   document.body.append(host);
   host.renderView();
@@ -195,3 +200,24 @@ it("reconciles the latest view configuration after an interrupted drag", async (
   expect(x.item.classList.contains("sortable-ghost")).toBe(false);
   expect(x.lists[0].childNodes.length).toBe(0);
 });
+
+it.each([false, true])(
+  "preserves a replaced section and rejects its active drop (immediate end: %s)",
+  async (immediate) => {
+    const x = setup();
+    x.start();
+    const replacement = Object.assign(document.createElement("hui-section"), {
+      path: ["views", 0, "sections", 0],
+    });
+    x.sections[0].replaceWith(replacement);
+    if (!immediate) await Promise.resolve();
+    expect(x.host.drag).toBe(true);
+    await x.finish();
+    expect(x.saveConfig).not.toHaveBeenCalled();
+    expect(x.host.drag).toBe(false);
+    expect(x.host.sections[0]).toBe(replacement);
+    expect(replacement.closest(".section")).toBe(x.item);
+    expect(x.item.parentElement).toBe(x.lists[0]);
+    expect(x.sections[0].isConnected).toBe(false);
+  },
+);

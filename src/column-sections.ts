@@ -44,7 +44,6 @@ export class Composition extends HTMLElement implements AdapterHost {
   readonly ro: ResizeObserver;
   private readonly sectionObserver: MutationObserver;
   private renderedProfile?: Profile;
-  private observedWidth?: number;
   readonly sortGroup = "column-sections-" + ++sortableSequence;
   readonly mainSort: ConnectedSort<MainSortState>;
   readonly draftSort: ConnectedSort<DraftSortState>;
@@ -100,6 +99,7 @@ export class Composition extends HTMLElement implements AdapterHost {
         this._edit &&
         !this.saving &&
         !this.layoutDraft &&
+        !this.adoptReplacements() &&
         HA.canSave(this) &&
         this.count() === s.lanes.length &&
         this.profile() === s.profile &&
@@ -152,10 +152,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.grid = requiredElement<HTMLDivElement>(this.root, ".columns");
     this.footer = requiredElement<HTMLDivElement>(this.root, ".footer");
     this.notice = requiredElement<HTMLDivElement>(this.root, ".notice");
-    this.ro = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width;
-      if (width === undefined || width === this.observedWidth) return;
-      this.observedWidth = width;
+    this.ro = new ResizeObserver(() => {
       if (this.config && this.profile() !== this.renderedProfile) this.schedule();
     });
     this.sectionObserver = new MutationObserver(() => {
@@ -170,7 +167,6 @@ export class Composition extends HTMLElement implements AdapterHost {
   }
   connectedCallback() {
     this.connection++;
-    this.observedWidth = undefined;
     this.ro.observe(this);
     this.schedule();
     HA.observeNative(this);
@@ -499,15 +495,21 @@ export class Composition extends HTMLElement implements AdapterHost {
 
   placeSections({ columns, footer }: ResolvedLayout) {
     const count = columns.length;
-    const desired = new Set(
-      [...columns.flat(), ...footer].flatMap((index) => {
+    const desired = new Set<HTMLElement>();
+    const resolveLane = (indices: number[]) =>
+      indices.flatMap((index) => {
         const section = this._sections[index];
-        return section instanceof HTMLElement && HA.sectionPathMatches(section, this._path, index)
-          ? [section]
-          : [];
-      }),
-    );
-    const placed = new Set<HTMLElement>();
+        if (
+          !(section instanceof HTMLElement) ||
+          desired.has(section) ||
+          !HA.sectionPathMatches(section, this._path, index)
+        )
+          return [];
+        desired.add(section);
+        return [{ index, section }];
+      });
+    const lanes = columns.map(resolveLane);
+    const footerLane = resolveLane(footer);
     for (const [s, w] of this._wrappers)
       if (!desired.has(s)) {
         w.node.remove();
@@ -518,30 +520,25 @@ export class Composition extends HTMLElement implements AdapterHost {
       this._cols.push(col);
       this.grid.append(col.lane);
     }
-    const placeLane = (indices: number[], parent: HTMLElement, col: number) => {
+    const placeLane = (
+      items: ReturnType<typeof resolveLane>,
+      parent: HTMLElement,
+      isFooter: boolean,
+    ) => {
       let position = 0;
-      for (const index of indices) {
-        const section = this._sections[index];
-        if (
-          !(section instanceof HTMLElement) ||
-          !desired.has(section) ||
-          !HA.sectionPathMatches(section, this._path, index) ||
-          placed.has(section)
-        )
-          continue;
-        placed.add(section);
+      for (const { index, section } of items) {
         let wrapper = this._wrappers.get(section);
         if (!wrapper) {
           wrapper = this.makeSection(section);
           this._wrappers.set(section, wrapper);
         }
         wrapper.index = index;
-        wrapper.footer = col === -1;
+        wrapper.footer = isFooter;
         place(parent, wrapper.node, position++);
       }
     };
-    columns.forEach((indices, col) => placeLane(indices, this._cols[col], col));
-    placeLane(footer, this.footer, -1);
+    lanes.forEach((items, col) => placeLane(items, this._cols[col], false));
+    placeLane(footerLane, this.footer, true);
     while (this._cols.length > count) this._cols.pop()!.lane.remove();
   }
   updateDiagnostics(sectionStatus: ReturnType<typeof HA.sectionState>, ready: boolean) {

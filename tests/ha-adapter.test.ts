@@ -450,3 +450,23 @@ it("does not publish an old save failure on a reused view", async () => {
     host.remove();
   }
 });
+
+it("observes new hass updates without repeating the previous handle callback", async () => {
+  const host = adapter();
+  const el: NativeElement = document.createElement("div");
+  document.body.append(host, el);
+  try {
+    const callback = vi.fn();
+    el.updateComplete = Promise.resolve();
+    watchUpdate(el, host, "hui-section-edit-mode", callback);
+    await el.updateComplete;
+    expect(callback).toHaveBeenCalledTimes(1);
+    el.updateComplete = Promise.resolve();
+    setHass(el, host, "hui-section-edit-mode", {});
+    await el.updateComplete;
+    expect(callback).toHaveBeenCalledTimes(1);
+  } finally {
+    host.remove();
+    el.remove();
+  }
+});
