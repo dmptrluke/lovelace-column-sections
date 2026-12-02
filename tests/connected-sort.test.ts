@@ -11,7 +11,12 @@ class FakeSortable extends HTMLElement {
   options = {};
 }
 beforeAll(() => customElements.define("ha-sortable", FakeSortable));
-afterEach(() => document.body.replaceChildren());
+const controllers: ConnectedSort[] = [];
+afterEach(() => {
+  for (const controller of controllers.splice(0)) controller.clear();
+  document.body.replaceChildren();
+  vi.useRealTimers();
+});
 
 function setup() {
   let valid = true,
@@ -29,6 +34,7 @@ function setup() {
     onStart,
     onEnd,
   });
+  controllers.push(sort);
   const lists = state.lanes.map((lane) => {
     const list = document.createElement("div");
     for (const index of lane) {
@@ -49,11 +55,15 @@ function setup() {
     item = lists[0].children[index];
     placeholder = document.createComment("sort-placeholder");
     item.after(placeholder);
+    Object.assign(item, { placeholder });
+    item.classList.add("sortable-ghost", "sortable-chosen");
     event(0, "drag-start");
   };
   const finish = async () => {
     event(0, "drag-end");
     placeholder?.replaceWith(item);
+    Reflect.deleteProperty(item, "placeholder");
+    item.classList.remove("sortable-ghost", "sortable-chosen");
     await Promise.resolve();
   };
   const drop = (col: number, slot: number, from = 0) => {
@@ -150,14 +160,17 @@ it("ignores nested events", () => {
   x.lists[0].dispatchEvent(new CustomEvent("drag-start", { bubbles: true, composed: true }));
   expect(x.onStart).not.toHaveBeenCalled();
 });
-it("clears wrappers and listeners when the view is torn down", async () => {
+it("clears wrappers and listeners when the view is torn down", () => {
   const x = setup();
-  x.start();
+  const original = x.lists.map((list) => [...list.children]);
+  x.drop(1, 1);
   x.sort.clear();
   expect(x.sort.active).toBe(false);
   expect(x.lists.every((l) => l.parentElement === document.body)).toBe(true);
   expect(x.elements.every((el) => el.disabled && !el.isConnected)).toBe(true);
-  await x.finish();
+  expect(x.lists.map((list) => [...list.children])).toEqual(original);
+  expect(x.lists[0].children[0].className).toBe("section");
+  expect(x.lists[0].childNodes.length).toBe(2);
   x.event(0, "drag-start");
   expect(x.onStart).toHaveBeenCalledTimes(1);
   expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
@@ -165,7 +178,7 @@ it("clears wrappers and listeners when the view is torn down", async () => {
 it("restores normal lists when native capability disappears", () => {
   const x = setup();
   x.unavailable();
-  expect(x.sort.sync(x.lists, true)).toBe(false);
+  x.sort.sync(x.lists, true);
   expect(x.lists.every((l) => l.parentElement === document.body)).toBe(true);
 });
 it.each([null, "", false, "0", NaN, -1, 1.5])("rejects invalid item identity %s", async (data) => {
@@ -229,4 +242,100 @@ it("holds the render lock even when the initial list fails validation", async ()
   unknown.remove();
   await x.finish();
   expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+
+it.each(["pointerup", "mouseup", "touchend", "dragend", "drop"])(
+  "recovers a missing native completion after %s",
+  async (event) => {
+    vi.useFakeTimers();
+    const x = setup();
+    const original = x.lists.map((list) => [...list.children]);
+    x.drop(1, 1);
+    document.dispatchEvent(new Event(event, { bubbles: true }));
+    expect(x.sort.active).toBe(true);
+    await vi.runAllTimersAsync();
+    expect(x.sort.active).toBe(false);
+    expect(x.lists.map((list) => [...list.children])).toEqual(original);
+    expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  },
+);
+it("allows the ordinary native completion before release recovery", async () => {
+  vi.useFakeTimers();
+  const x = setup();
+  x.drop(1, 1);
+  document.dispatchEvent(new Event("pointerup", { bubbles: true }));
+  await x.finish();
+  await vi.runAllTimersAsync();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 1, slot: 1 }, x.state, false);
+  expect(x.elements.every((el) => el.isConnected)).toBe(true);
+});
+it("recovers on window blur without native rollback", () => {
+  const x = setup();
+  const item = x.lists[0].children[0] as HTMLElement;
+  x.drop(1, 1);
+  item.style.willChange = "all";
+  item.style.transform = "translate3d(1px,0,0)";
+  item.style.transition = "transform 150ms";
+  item.draggable = true;
+  window.dispatchEvent(new Event("blur"));
+  expect(x.sort.active).toBe(false);
+  expect(item.parentElement).toBe(x.lists[0]);
+  expect(item.hasAttribute("draggable")).toBe(false);
+  expect(item.className).toBe("section");
+  expect(item.style.cssText).toBe("");
+  expect(Reflect.has(item, "placeholder")).toBe(false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+it("does not treat native pointercancel at drag start as a release", async () => {
+  vi.useFakeTimers();
+  const x = setup();
+  x.start();
+  document.dispatchEvent(new Event("pointercancel", { bubbles: true }));
+  await vi.runAllTimersAsync();
+  expect(x.sort.active).toBe(true);
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, false);
+});
+it("cancels a touch fallback on pointercancel", async () => {
+  vi.useFakeTimers();
+  const x = setup();
+  const ghost = x.lists[0].children[0].cloneNode(true) as HTMLElement;
+  ghost.classList.add("sortable-fallback");
+  x.lists[0].append(ghost);
+  x.start();
+  document.dispatchEvent(new Event("pointercancel", { bubbles: true }));
+  await vi.runAllTimersAsync();
+  expect(x.sort.active).toBe(false);
+  expect(ghost.isConnected).toBe(false);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+it("rejects a native completion following touchcancel", async () => {
+  vi.useFakeTimers();
+  const x = setup();
+  x.drop(1, 1);
+  document.dispatchEvent(new Event("touchcancel", { bubbles: true }));
+  await x.finish();
+  await vi.runAllTimersAsync();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+});
+
+it("ignores element focus loss during a drag", async () => {
+  const x = setup();
+  x.start();
+  x.lists[0].dispatchEvent(new FocusEvent("blur", { composed: true }));
+  expect(x.sort.active).toBe(true);
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, false);
+});
+it("recovers when the document becomes hidden", () => {
+  const x = setup();
+  x.drop(1, 1);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  try {
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(x.sort.active).toBe(false);
+    expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, true);
+  } finally {
+    hidden.mockRestore();
+  }
 });

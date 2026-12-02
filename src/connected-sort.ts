@@ -4,7 +4,7 @@ import { place } from "./dom";
 import type { Lanes, SectionMove } from "./types";
 
 type Sortable = HTMLElement & { disabled: boolean };
-type Item = Element & { sortableData?: unknown };
+type Item = HTMLElement & { sortableData?: unknown; placeholder?: Comment };
 interface SortDetail {
   data?: unknown;
   oldIndex?: unknown;
@@ -36,6 +36,9 @@ interface Drag<S extends SortState> {
   source: Entry;
   state: S | null;
   proposal?: SectionMove | null;
+  listeners: AbortController;
+  items: Item[];
+  release?: ReturnType<typeof setTimeout>;
 }
 function index(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -72,11 +75,11 @@ export class ConnectedSort<S extends SortState = SortState> {
     else console.warn("Column Sections: ha-sortable", error);
   }
 
-  sync(lists: HTMLElement[], enabled: boolean): boolean {
-    if (this.drag) return this.entries.size > 0;
+  sync(lists: HTMLElement[], enabled: boolean): void {
+    if (this.drag) return;
     if (!this.available()) {
       this.clear();
-      return false;
+      return;
     }
     try {
       for (const entry of this.entries.values()) {
@@ -86,11 +89,9 @@ export class ConnectedSort<S extends SortState = SortState> {
         const entry = this.entries.get(list) ?? this.mount(list, col);
         entry.sort.disabled = !enabled;
       }
-      return true;
     } catch (error) {
       this.reportFailure(error);
       this.clear();
-      return false;
     }
   }
 
@@ -153,15 +154,37 @@ export class ConnectedSort<S extends SortState = SortState> {
 
   clear(): void {
     const drag = this.drag;
-    this.drag = null;
-    for (const entry of this.entries.values()) {
-      if (drag) {
-        for (const child of Array.from(entry.list.children))
-          if (child.classList.contains("sortable-fallback")) child.remove();
-      }
-      this.unmount(entry);
+    if (drag) this.finishInteraction(drag);
+    for (const entry of this.entries.values()) this.unmount(entry);
+    if (drag) {
+      this.restoreInterruptedItems(drag.source.list, drag.items);
+      this.options.onEnd(null, drag.state, true);
     }
-    if (drag) this.options.onEnd(null, drag.state, true);
+  }
+
+  private finishInteraction(drag: Drag<S>): void {
+    drag.listeners.abort();
+    clearTimeout(drag.release);
+    this.drag = null;
+  }
+
+  private restoreInterruptedItems(source: HTMLElement, items: Item[]): void {
+    // SortableJS destruction can omit HA's normal rollback callback.
+    for (const item of items) {
+      if (item.classList.contains("sortable-fallback")) {
+        item.remove();
+        continue;
+      }
+      if (item.placeholder) {
+        if (item.placeholder.parentNode === source) item.placeholder.replaceWith(item);
+        else item.placeholder.remove();
+        delete item.placeholder;
+      }
+      item.classList.remove("sortable-ghost", "sortable-chosen", "sortable-drag");
+      item.removeAttribute("draggable");
+      for (const property of ["transform", "transition", "will-change"])
+        item.style.removeProperty(property);
+    }
   }
 
   private begin(entry: Entry): void {
@@ -175,8 +198,58 @@ export class ConnectedSort<S extends SortState = SortState> {
       [...this.entries.values()].every(
         ({ list, col }) => !!state.lanes[col] && matches(order(list), state.lanes[col]),
       );
-    this.drag = { source: entry, state, proposal: valid ? undefined : null };
+    const drag: Drag<S> = {
+      source: entry,
+      state,
+      proposal: valid ? undefined : null,
+      listeners: new AbortController(),
+      items: [...this.entries.values()].flatMap(({ list }) => Array.from(list.children) as Item[]),
+    };
+    this.drag = drag;
+    this.watchRelease(drag);
     this.options.onStart?.();
+  }
+
+  private watchRelease(drag: Drag<S>): void {
+    const doc = drag.source.list.ownerDocument;
+    const options = { capture: true, signal: drag.listeners.signal };
+    const interrupted = () => {
+      if (this.drag === drag) this.clear();
+    };
+    const released = () => {
+      if (drag.release !== undefined) return;
+      // Let all native handlers for the release event run before recovering.
+      drag.release = setTimeout(interrupted, 0);
+    };
+    for (const event of ["pointerup", "mouseup", "touchend", "dragend", "drop"])
+      doc.addEventListener(event, released, options);
+    doc.addEventListener(
+      "touchcancel",
+      () => {
+        this.invalidate();
+        released();
+      },
+      options,
+    );
+    doc.addEventListener(
+      "pointercancel",
+      () => {
+        // Native HTML dragging itself emits pointercancel; fallback dragging has a ghost.
+        if (drag.items.some((item) => item.classList.contains("sortable-fallback"))) {
+          this.invalidate();
+          released();
+        }
+      },
+      options,
+    );
+    doc.defaultView?.addEventListener("blur", interrupted, { signal: drag.listeners.signal });
+    doc.addEventListener(
+      "visibilitychange",
+      () => {
+        if (doc.hidden) interrupted();
+      },
+      options,
+    );
   }
 
   private stage(entry: Entry, detail: SortDetail | undefined, added: boolean): void {
@@ -223,15 +296,21 @@ export class ConnectedSort<S extends SortState = SortState> {
     // HA restores the dragged element synchronously after emitting drag-end.
     queueMicrotask(() => {
       if (this.drag !== drag) return;
-      this.drag = null;
+      const rolledBack =
+        !!drag.state &&
+        [...this.entries.values()].every(({ list, col }) =>
+          matches(order(list), drag.state!.lanes[col]),
+        );
+      if (!rolledBack) {
+        this.clear();
+        return;
+      }
+      this.finishInteraction(drag);
       const valid =
         !!drag.state &&
         drag.proposal !== null &&
         this.available() &&
-        this.options.valid(drag.state) &&
-        [...this.entries.values()].every(({ list, col }) =>
-          matches(order(list), drag.state!.lanes[col]),
-        );
+        this.options.valid(drag.state);
       this.options.onEnd(valid ? (drag.proposal ?? null) : null, drag.state, !valid);
     });
   }

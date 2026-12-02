@@ -213,9 +213,8 @@ export class Composition extends HTMLElement implements AdapterHost {
     this._lovelace = v;
     this._edit = !!v?.editMode;
     if (!this._edit) {
-      this.mainSort.invalidate();
-      this.draftSort.invalidate();
-      if (!this.layoutDrag) this.closeLayout(true);
+      this.closeLayout(true);
+      this.mainSort.clear();
     }
     this.schedule();
   }

@@ -69,6 +69,8 @@ function setup() {
     sorts[col].dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true }));
   const start = () => {
     item.after(placeholder);
+    Object.assign(item, { placeholder });
+    item.classList.add("sortable-ghost", "sortable-chosen");
     event(0, "drag-start");
     lists[1].append(item);
     event(1, "item-added", { data: 0, index: 1, item });
@@ -77,6 +79,8 @@ function setup() {
   const finish = async () => {
     event(0, "drag-end");
     placeholder.replaceWith(item);
+    Reflect.deleteProperty(item, "placeholder");
+    item.classList.remove("sortable-ghost", "sortable-chosen");
     await Promise.resolve();
     await Promise.resolve();
     await Promise.resolve();
@@ -147,14 +151,15 @@ it("rejects a drop after the responsive profile changes", async () => {
   expect(x.host.root.querySelectorAll(".column")).toHaveLength(1);
   for (const section of x.sections) expect(section.getRootNode()).toBe(x.host.root);
 });
-it("ends edit mode after the native interaction finishes", async () => {
+it("ends edit mode without depending on native completion", async () => {
   const x = setup();
   x.start();
   x.host.lovelace = { ...x.host.lovelace, editMode: false };
   await Promise.resolve();
-  expect(x.host.drag).toBe(true);
-  expect(x.sorts[0].isConnected).toBe(true);
-  await x.finish();
+  expect(x.host.drag).toBe(false);
+  expect(x.sorts[0].isConnected).toBe(false);
+  expect(x.item.parentElement).toBe(x.lists[0]);
+  expect(x.item.classList.contains("sortable-ghost")).toBe(false);
   expect(x.saveConfig).not.toHaveBeenCalled();
   expect(x.host.root.querySelector("ha-sortable")).toBeNull();
   expect(x.host.root.querySelector("hui-section-edit-mode")).toBeNull();
@@ -166,10 +171,27 @@ it("tears down a detached view without committing the drag", async () => {
   x.host.remove();
   expect(x.host.drag).toBe(false);
   expect(x.host.root.querySelector("ha-sortable")).toBeNull();
-  await x.finish();
   expect(x.saveConfig).not.toHaveBeenCalled();
+  expect(x.item.classList.contains("sortable-ghost")).toBe(false);
+  expect(x.lists[0].childNodes.length).toBe(1);
   document.body.append(x.host);
   await Promise.resolve();
   for (const section of x.sections) expect(section.getRootNode()).toBe(x.host.root);
   expect(x.item.parentElement).toBe(x.lists[0]);
+});
+
+it("reconciles the latest view configuration after an interrupted drag", async () => {
+  const x = setup();
+  x.start();
+  const config = structuredClone(x.config);
+  config.sections[0].column_layout!.desktop = 3;
+  x.host.setConfig(config);
+  x.host.lovelace = { ...x.host.lovelace, config: { views: [config] } };
+  window.dispatchEvent(new Event("blur"));
+  await Promise.resolve();
+  expect(x.host.drag).toBe(false);
+  expect(x.saveConfig).not.toHaveBeenCalled();
+  expect(x.item.parentElement).toBe(x.lists[2]);
+  expect(x.item.classList.contains("sortable-ghost")).toBe(false);
+  expect(x.lists[0].childNodes.length).toBe(0);
 });
