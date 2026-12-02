@@ -9,6 +9,10 @@ npm ci
 npm run build
 ```
 
+Dependency installation scripts are disabled in `.npmrc`. Explicit project commands such as `npm test` and `npm run build` still work. Install optional dependencies so esbuild can resolve its platform-specific executable.
+
+The build checks esbuild's module graph to keep the production bundle free of third-party modules and external imports.
+
 The compiled JavaScript module is written to `dist/column-sections.js`. Register it as a dashboard resource in your Home Assistant installation.
 
 ## Testing
