@@ -39,3 +39,11 @@ it("adds sections while protecting footer placement",()=>{
  check(invalidAdd&&addConfig.sections.length===7,"reject unsupported span");
 });
 });
+
+it("ignores invalid column operations", () => {
+  const lanes = [[0, 1], [2]];
+  for (const count of [0, -1, NaN, Infinity, 1.5, 5]) {
+    expect(changeColumnCount(lanes, count)).toEqual(lanes);
+  }
+  expect(removeColumn(lanes, 0.5)).toEqual(lanes);
+});

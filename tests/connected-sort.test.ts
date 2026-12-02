@@ -22,3 +22,20 @@ it("rejects mismatched identity",async()=>{const x=setup();x.event(0,"drag-start
 it("ignores nested events",()=>{const x=setup();x.lists[0].dispatchEvent(new CustomEvent("drag-start",{bubbles:true,composed:true}));expect(x.onStart).not.toHaveBeenCalled()});
 it("cancels and detaches listeners",async()=>{const x=setup();x.event(0,"drag-start");x.sort.detach(x.elements[0]);await x.finish();expect(x.onEnd).toHaveBeenCalledTimes(1);expect(x.onEnd).toHaveBeenCalledWith(null,null,false);x.event(0,"drag-start");expect(x.onStart).toHaveBeenCalledTimes(1)});
 it("clears all registrations",()=>{const x=setup();x.sort.clear();expect(x.sort.lists.size).toBe(0);expect(x.elements.every(e=>e.disabled)).toBe(true)});
+
+it.each([null, "", false, " ", NaN])("rejects an invalid cross-column index: %s", async data => {
+  const x = setup();
+  x.event(0, "drag-start");
+  const item = x.lists[0].children[0];
+  x.lists[1].append(item);
+  x.event(1, "item-added", { data, item });
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledWith(null, x.state, true);
+});
+it("rejects malformed item references", async () => {
+  const x = setup();
+  x.event(0, "drag-start");
+  x.event(1, "item-added", { data: 0, item: {} });
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledWith(null, x.state, true);
+});

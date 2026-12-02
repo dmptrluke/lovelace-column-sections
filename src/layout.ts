@@ -30,13 +30,14 @@ export function createDraft(config:ViewConfig):Draft{
  return result;
 }
 export function changeColumnCount(lanes:Lanes,count:number):Lanes{
+ if(!Number.isInteger(count)||count<1||count>limits.desktop)return lanes;
  const next=lanes.map(l=>l.slice());
  while(next.length<count)next.push([]);
  while(next.length>count){const last=next.pop();next[next.length-1].push(...last!)}
  return next;
 }
 export function removeColumn(lanes:Lanes,index:number):Lanes{
- if(lanes.length<=1||index<0||index>=lanes.length)return lanes;
+ if(lanes.length<=1||!Number.isInteger(index)||index<0||index>=lanes.length)return lanes;
  const next=lanes.map(l=>l.slice()),removed=next.splice(index,1)[0];
  if(index===0)next[0].unshift(...removed);else next[index-1].push(...removed);
  return next;
@@ -75,3 +76,9 @@ export function appendPlacedSection(view:ViewConfig,section:SectionConfig,profil
  return true
 }
 export function validatedSlot(order:number[],expected:number[],from:number):number|null{const slot=order.indexOf(from);return slot<0||order.lastIndexOf(from)!==slot||JSON.stringify(order.filter(i=>i!==from))!==JSON.stringify(expected)?null:slot}
+
+export function sectionIndex(value: unknown): number | null {
+  if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) return null;
+  const index = Number(value);
+  return Number.isSafeInteger(index) && index >= 0 ? index : null;
+}

@@ -1,4 +1,4 @@
-import type { ViewConfig, ViewChange } from "./types";
+import type { ViewConfig } from "./types";
 
 // Structural contracts for the Home Assistant frontend integration.
 export type ConfigPath = (string | number)[];
@@ -12,7 +12,7 @@ export interface LovelaceContext {
   config?: DashboardConfig;
   editMode?: boolean;
   urlPath?: string;
-  saveConfig?: (config: DashboardConfig) => Promise<unknown> | unknown;
+  saveConfig?: (config: DashboardConfig) => unknown;
   showToast?: (toast: { message: string; duration: number }) => void;
 }
 
@@ -89,6 +89,6 @@ export interface SaveContext extends SaveHost {
 
 export interface CreateSectionDialog {
   dialogTag: "hui-dialog-create-section";
-  dialogImport: () => PromiseLike<unknown> | unknown;
+  dialogImport: () => unknown;
   dialogParams: { lovelace: LovelaceContext; containerPath: ConfigPath };
 }

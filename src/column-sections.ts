@@ -5,7 +5,7 @@ import type {Sortable,SortState} from "./connected-sort";
 import type {Draft,Profile,ViewConfig,ViewChange} from "./types";
 import type {AdapterHost,ConfigPath,HassContext,LovelaceContext,NativeElement,SectionWrapper} from "./ha-types";
 import {requiredElement,iconElement,errorMessage} from "./dom";
-import {activeProfile,profileCount,ordered,appendPlacedSection,moveSection,draftMove} from "./layout";
+import {activeProfile,profileCount,ordered,appendPlacedSection,moveSection,draftMove,sectionIndex} from "./layout";
 import {viewTemplate} from "./styles";
 let sortableSequence=0;
 interface MainSortState extends SortState { count:number; profile:Profile; snapshot:string }
@@ -60,8 +60,8 @@ export class Composition extends HTMLElement implements AdapterHost {
   this.root=this.attachShadow({mode:"open"});
   this.mainSort=new ConnectedSort<MainSortState>({
    group:this.sortGroup,itemSelector:".section",handleSelector:".handle",
-   snapshot:()=>{if(!this._edit||this.saving||HA.sectionState(this).state!=="ready")return null;const count=this.count(),profile=this.profile(),sections=this.config.sections;return {count,profile,snapshot:JSON.stringify(sections),lanes:Array.from({length:count},(_,col)=>ordered(sections,count,profile).filter(p=>!p.footer&&p.col===col).map(p=>p.i))}},
-   readItem:n=>[...this._wrappers.values()].some(w=>w.node===n)?Number(n.getAttribute("data-section-index")):null,
+   snapshot:()=>{if(!this.config||!this._edit||this.saving||HA.sectionState(this).state!=="ready")return null;const count=this.count(),profile=this.profile(),sections=this.config.sections;return {count,profile,snapshot:JSON.stringify(sections),lanes:Array.from({length:count},(_,col)=>ordered(sections,count,profile).filter(p=>!p.footer&&p.col===col).map(p=>p.i))}},
+   readItem:n=>[...this._wrappers.values()].some(w=>w.node===n)?sectionIndex(n.getAttribute("data-section-index")):null,
    valid:s=>this.isConnected&&this._edit&&this.count()===s.count&&this.profile()===s.profile&&JSON.stringify(this.config.sections)===s.snapshot,
    onStart:()=>this.setAttribute("sorting",""),
    onEnd:(move,state,invalid)=>{this.removeAttribute("sorting");if(!this.isConnected)return;if(move&&state)this.move(move.from,move.col,move.slot,state.count,state.snapshot,state.profile);else{if(invalid)this.notice.textContent="Section move cancelled: layout changed or drop could not be verified.";this.schedule()}}
@@ -69,7 +69,7 @@ export class Composition extends HTMLElement implements AdapterHost {
   this.draftSort=new ConnectedSort<DraftSortState>({
    group:this.sortGroup+"-layout",itemSelector:".layout-item",handleSelector:".layout-handle",
    snapshot:()=>this.layoutDraft&&!this.layoutSaving?{profile:this.layoutProfile,lanes:this.layoutDraft[this.layoutProfile].map(l=>l.slice())}:null,
-   readItem:n=>n.classList.contains("layout-item")&&!n.classList.contains("sortable-fallback")?Number(n.getAttribute("data-index")):null,
+   readItem:n=>n.classList.contains("layout-item")&&!n.classList.contains("sortable-fallback")?sectionIndex(n.getAttribute("data-index")):null,
    valid:s=>!!this.layoutDraft&&s.profile===this.layoutProfile&&JSON.stringify(s.lanes)===JSON.stringify(this.layoutDraft[s.profile]),
    onEnd:(move,state)=>{if(!this.layoutDraft)return;if(move&&state)draftMove(this.layoutDraft[state.profile],move.from,move.col,move.slot);this.renderLayout()}
   });
@@ -82,7 +82,7 @@ export class Composition extends HTMLElement implements AdapterHost {
  connectedCallback(){this.ro.observe(this);this.schedule();HA.observeNative(this)}
  disconnectedCallback(){this.closeLayout(true);HA.stopObserving(this);this.mainSort.cancel();this.removeAttribute("sorting");this.ro.disconnect();this.unmountEditor()}
  setConfig(c: ViewConfig){this.mainSort.cancel();this.config=c;HA.watchSections(this);this.schedule()}
- set sections(s: unknown){const next=Array.isArray(s)?s:[];if(next.length!==this._sections.length||next.some((el,i)=>el!==this._sections[i]))this.mainSort.cancel();this.sectionsReceived=Array.isArray(s);this._sections=next;HA.watchSections(this);this.schedule()}get sections(){return this._sections}
+ set sections(s: unknown){const next: unknown[]=Array.isArray(s)?s:[];if(next.length!==this._sections.length||next.some((el,i)=>el!==this._sections[i]))this.mainSort.cancel();this.sectionsReceived=Array.isArray(s);this._sections=next;HA.watchSections(this);this.schedule()}get sections(){return this._sections}
  set badges(b: HTMLElement[]|null|undefined){this._badges=b||[];this.schedule()}
  set hass(h: HassContext|undefined){this._hass=h;HA.setHass(this,h);if(!this.header)this.schedule()}get hass(){return this._hass}
  set lovelace(v: LovelaceContext|undefined){this._lovelace=v;this._edit=!!v?.editMode;if(!this._edit){this.mainSort.cancel();this.closeLayout(true)}this.schedule()}get lovelace(){return this._lovelace}

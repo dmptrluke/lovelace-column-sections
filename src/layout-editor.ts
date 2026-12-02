@@ -4,7 +4,7 @@ import {profiles,limits} from "./types";
 import type {Composition} from "./column-sections";
 import {requiredElement,iconElement} from "./dom";
 export function openLayout(this: Composition){
- if(!this._edit||this.saving||this.layoutSaving||this.drag||this.layoutDraft)return;
+ if(!this.config||!this._edit||this.saving||this.layoutSaving||this.drag||this.layoutDraft)return;
  this.layoutDraft=createDraft(this.config);this.layoutProfile=this.profile();
  this.layoutSnapshot=JSON.stringify({sections:this.config.sections,column_layout:this.config.column_layout,max_columns:this.config.max_columns});
  this.layoutOriginal=JSON.stringify(this.layoutDraft);
@@ -17,7 +17,7 @@ export function openLayout(this: Composition){
  requiredElement<HTMLButtonElement>(dialog,".compat-copy").onclick=async()=>{const feedback=requiredElement(dialog,".compat-feedback");try{await navigator.clipboard.writeText(JSON.stringify(HA.capabilities(this),null,2));feedback.textContent="Diagnostics copied."}catch(e){feedback.textContent="Clipboard unavailable.";console.info("Column Sections compatibility",HA.capabilities(this))}};
  dialog.addEventListener("cancel",e=>{e.preventDefault();this.closeLayout()});
  const count=requiredElement<HTMLSelectElement>(dialog,".layout-count select");
- count.onchange=()=>{if(!this.layoutDraft||!this.layoutDialog||this.layoutDrag||this.layoutSaving)return;this.layoutDraft[this.layoutProfile]=changeColumnCount(this.layoutDraft[this.layoutProfile],Number(count.value));this.renderLayout()};
+ count.onchange=()=>{if(!this.layoutDraft||this.layoutDialog!==dialog||this.layoutDrag||this.layoutSaving)return;this.layoutDraft[this.layoutProfile]=changeColumnCount(this.layoutDraft[this.layoutProfile],Number(count.value));this.renderLayout()};
  this.renderLayout();dialog.showModal();
 }
 export function closeLayout(this: Composition,force=false){
@@ -26,7 +26,7 @@ export function closeLayout(this: Composition,force=false){
  if(dialog){if(dialog.open)dialog.close();dialog.remove()}
 }
 export async function saveLayout(this: Composition){
- if(!this.layoutDraft||this.layoutDrag||this.layoutSaving)return;
+ if(!this.layoutDraft||!this.layoutDialog||this.layoutDrag||this.layoutSaving)return;
  const dialog=this.layoutDialog,draft=structuredClone(this.layoutDraft),snapshot=this.layoutSnapshot;
  if(JSON.stringify(draft)===this.layoutOriginal){this.closeLayout();return}
  this.layoutSaving=true;requiredElement<HTMLButtonElement>(dialog,".layout-save").disabled=true;
@@ -52,8 +52,8 @@ export function renderLayout(this: Composition){
  lanes.forEach((lane,col)=>{
   const panel=document.createElement("div");panel.className="layout-lane";
   const header=document.createElement("div");header.className="layout-lane-head";const name=document.createElement("span");name.textContent="Column "+(col+1);header.append(name);
-  const shift=(delta:number)=>{if(this.layoutDraft!==draft)return;const next=draft[p];[next[col],next[col+delta]]=[next[col+delta],next[col]];this.renderLayout()};
-  header.append(this.layoutButton("mdi:chevron-left","Move column left",()=>shift(-1),col===0),this.layoutButton("mdi:chevron-right","Move column right",()=>shift(1),col===lanes.length-1),this.layoutButton("mdi:close","Remove column",()=>{if(this.layoutDraft!==draft)return;draft[p]=removeColumn(lanes,col);this.renderLayout()},lanes.length===1));
+  const shift=(delta:number)=>{if(this.layoutDraft!==draft||this.layoutProfile!==p||col+delta<0||col+delta>=lanes.length)return;const next=draft[p];[next[col],next[col+delta]]=[next[col+delta],next[col]];this.renderLayout()};
+  header.append(this.layoutButton("mdi:chevron-left","Move column left",()=>shift(-1),col===0),this.layoutButton("mdi:chevron-right","Move column right",()=>shift(1),col===lanes.length-1),this.layoutButton("mdi:close","Remove column",()=>{if(this.layoutDraft!==draft||this.layoutProfile!==p)return;draft[p]=removeColumn(lanes,col);this.renderLayout()},lanes.length===1));
   const list=document.createElement("div");list.className="layout-list";
   const sort=this.draftSort.attach(list,col);this.draftSort.enable(sort,true);
   lane.forEach((index,slot)=>{

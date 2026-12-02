@@ -8,7 +8,7 @@ function sectionState(host: SectionHost): {state:"ready"|"loading"|"incompatible
  if(expected===received&&new Set(host._sections).size===received&&(!expected||host.sectionsReceived))return {state:"ready",detail:received+" of "+expected+" sections received"};
  return {state:host.sectionWaitExpired?"incompatible":"loading",detail:received+" of "+expected+" sections received"}
 }
-function canSave(host: SaveHost): host is SaveContext{return Array.isArray(host._path)&&typeof host._lovelace?.saveConfig==="function"&&!!host._lovelace.config}
+function canSave(host: SaveHost): host is SaveContext{return Array.isArray(host._path)&&host._path.every(key=>typeof key==="string"||typeof key==="number")&&typeof host._lovelace?.saveConfig==="function"&&isRecord(host._lovelace.config)&&!Array.isArray(host._lovelace.config)}
 function capabilities(host: AdapterHost){return {version:"0.7.0",loader:loaderStatus(),sections:sectionState(host),components:Object.fromEntries(nativeTags.map(tag=>[tag,status(tag)])),sectionCreation:{state:host.nativeCreateError?"failed":host.nativeCreateReady?"ready":"untested",detail:host.nativeCreateError|| (host.nativeCreateReady?"Native picker opened successfully":"Checked when Add section is opened")},persistence:{state:canSave(host)?"ready":"missing",detail:canSave(host)?"Dashboard save interface available":"Dashboard context unavailable"},handles:{native:[...host._wrappers.values()].filter(w=>!w.footer&&w.handle).length,fallback:[...host._wrappers.values()].filter(w=>!w.footer&&!w.handle).length}}}
 function watchSections(host: AdapterHost){
  clearTimeout(host.sectionTimer);host.sectionWaitExpired=false;
@@ -69,11 +69,15 @@ function retryNative(host: AdapterHost){if(resetNativeChecks()){host.nativeCreat
 function isRecord(value: unknown): value is Record<PropertyKey,unknown> {
  return typeof value==="object"&&value!==null;
 }
+function isViewConfig(value: unknown): value is ViewConfig {
+ return isRecord(value)&&!Array.isArray(value)&&Array.isArray(value.sections)&&
+  value.sections.every(section=>isRecord(section)&&!Array.isArray(section))&&
+  (value.path===undefined||typeof value.path==="string");
+}
 function readView(config: DashboardConfig,path: ConfigPath): ViewConfig|undefined {
  let value: unknown=config;
  for(const key of path){if(!isRecord(value))return undefined;value=value[key]}
- if(!isRecord(value)||!Array.isArray(value.sections))return undefined;
- return value as ViewConfig;
+ return isViewConfig(value)?value:undefined;
 }
 function sectionAppendFromDialog(base: DashboardConfig,proposed: DashboardConfig,path: ConfigPath): SectionConfig {
  const before=readView(base,path),after=readView(proposed,path);
@@ -106,7 +110,7 @@ function isCreateSectionDialog(detail: unknown,bridge: LovelaceContext): detail 
 async function openNativeSection(host: AdapterHost,profile: Profile,col: number): Promise<boolean>{
  await loadNativeSections();
  if(!customElements.get("hui-sections-view"))throw Error("Stock Sections view unavailable");
- if(!host.isConnected||!host._edit||!canSave(host)||sectionState(host).state!=="ready")return false;
+ if(!host.isConnected||!host._edit||!canSave(host)||!host.config||sectionState(host).state!=="ready")return false;
  const bridge=createSectionLovelace(host,profile,col),stock: NativeElement=document.createElement("hui-sections-view");
  if(typeof stock._createSection!=="function")throw Error("Native Add section entry point unavailable");
  const captured: {detail?: unknown}={};
