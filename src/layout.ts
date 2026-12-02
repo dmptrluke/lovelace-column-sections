@@ -2,10 +2,10 @@ import {profiles,limits} from "./types";
 import type {Profile,OrderKey,SectionConfig,ViewConfig,Placement,Draft,Lanes} from "./types";
 export const getPlan=(sections:SectionConfig[],count:number,key:Profile=breakpoint(count)):Placement[]=>sections.map((s,i)=>{const placement=s?.column_layout||{};const n=Number(placement[key]);return {i,col:Number.isInteger(n)&&n>=1&&n<=count?n-1:i%count,footer:placement.region==="footer"}});
 export const breakpoint=(count:number):Profile=>count===1?"mobile":count===2?"tablet":"desktop";
-export const ordered=(sections:SectionConfig[],count:number,profile:Profile=breakpoint(count))=>{const key:OrderKey=profile+"_order";return getPlan(sections,count,profile).sort((a,b)=>{const x=sections[a.i].column_layout?.[key],y=sections[b.i].column_layout?.[key];return (typeof x==='number'&&Number.isFinite(x)?x:a.i)-(typeof y==='number'&&Number.isFinite(y)?y:b.i)||a.i-b.i})};
+export const ordered=(sections:SectionConfig[],count:number,profile:Profile=breakpoint(count))=>{const key:OrderKey=`${profile}_order`;return getPlan(sections,count,profile).sort((a,b)=>{const x=sections[a.i].column_layout?.[key],y=sections[b.i].column_layout?.[key];return (typeof x==='number'&&Number.isFinite(x)?x:a.i)-(typeof y==='number'&&Number.isFinite(y)?y:b.i)||a.i-b.i})};
 export function moveSection(sections:SectionConfig[],from:number,col:number,slot:number,count:number,key:Profile=breakpoint(count)){
  if(!Number.isInteger(from)||!Number.isInteger(col)||!Number.isInteger(slot)||col<0||col>=count||!sections[from]||sections[from].column_layout?.region==="footer")return false;
- const orderKey:OrderKey=key+"_order";
+ const orderKey:OrderKey=`${key}_order`;
  const plan=ordered(sections,count,key).filter(p=>!p.footer);
  const lists=Array.from({length:count},(_,i)=>plan.filter(p=>p.col===i).map(p=>p.i));
  const previous=JSON.stringify(lists),source=lists.find(list=>list.includes(from));if(!source)return false;
@@ -68,7 +68,7 @@ export function appendPlacedSection(view:ViewConfig,section:SectionConfig,profil
   const count=profileCount(view,key),target=key===profile?col:0;
   const peers=ordered(view.sections,count,key).filter(p=>!p.footer&&p.col===target);
   peers.forEach((p,i)=>{view.sections[p.i].column_layout={...view.sections[p.i].column_layout,[key]:target+1,[key+"_order"]:i}});
-  placement[key]=target+1;placement[(key+"_order") as OrderKey]=peers.length
+  placement[key]=target+1;placement[`${key}_order` as OrderKey]=peers.length
  }
  const next={...section,column_layout:placement};
  const footer=view.sections.findIndex(s=>s.column_layout?.region==="footer");

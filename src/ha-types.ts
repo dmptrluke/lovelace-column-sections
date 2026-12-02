@@ -61,7 +61,7 @@ export interface SaveHost extends SectionHost {
   schedule(): void;
 }
 
-export interface AdapterHost extends SaveHost {
+export interface AdapterHost extends SaveHost, Pick<EventTarget, "dispatchEvent"> {
   _hass: HassContext | undefined;
   _badges: HTMLElement[];
   _wrappers: Map<HTMLElement, SectionWrapper>;
