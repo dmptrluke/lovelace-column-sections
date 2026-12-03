@@ -12,7 +12,10 @@ interface DraftSortState {
   lanes: Lanes;
 }
 
-/** Edit a local draft of all responsive layouts and save it as one view change. */
+/**
+ * Edit a local draft of all responsive layouts against a captured dashboard view.
+ * Profile switches share the draft; saving applies it as one view change.
+ */
 export class LayoutEditor {
   private readonly dialog = document.createElement("dialog");
   private readonly draft: Draft;
@@ -35,6 +38,7 @@ export class LayoutEditor {
     // Keep the original arrangement for change detection and edit a separate copy.
     this.original = createDraft(target.view);
     this.draft = structuredClone(this.original);
+
     // Restrict drag transactions to the current draft profile.
     this.sort = new ConnectedSort<DraftSortState>({
       group,
@@ -64,6 +68,7 @@ export class LayoutEditor {
         else this.refresh();
       },
     });
+
     // Build the dialog and bind its controls.
     const dialog = this.dialog;
     dialog.className = "layout-dialog";
@@ -100,6 +105,7 @@ export class LayoutEditor {
     dialog.addEventListener("close", () => this.dispose(true));
     this.count = requiredElement<HTMLSelectElement>(dialog, ".layout-count select");
     this.board = requiredElement(dialog, ".layout-board");
+
     // Create the responsive profile tabs.
     this.tabs = profiles.map((profile) => {
       const button = document.createElement("button");
@@ -113,7 +119,6 @@ export class LayoutEditor {
       return button;
     });
     requiredElement(dialog, ".layout-tabs").append(...this.tabs);
-    // Handle changes to the selected profile's column count.
     this.count.onchange = () => {
       if (!this.canInteract()) return;
       this.draft[this.profile] = changeColumnCount(
@@ -137,7 +142,7 @@ export class LayoutEditor {
     }
   }
 
-  /** Close the session, release drag controls and notify the host. */
+  /** Close the session once, release drag controls and tell the host whether to restore focus. */
   dispose(restoreFocus = false) {
     if (this.disposed) return;
     this.disposed = true;
@@ -152,15 +157,14 @@ export class LayoutEditor {
     if (this.canInteract()) this.dispose(true);
   }
 
-  /** Return the editable lanes for the selected profile. */
+  /** Return the mutable draft lanes for the selected profile. */
   private get lanes() {
     return this.draft[this.profile];
   }
-  /** Return the dialog's Save button. */
   private get saveButton() {
     return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
   }
-  /** Return whether draft controls can accept input. */
+  /** Allow draft input only while the session is open and neither saving nor dragging. */
   private canInteract() {
     return !this.disposed && !this.saving && !this.host.saving && !this.sort.active;
   }
@@ -178,7 +182,7 @@ export class LayoutEditor {
     );
   }
 
-  /** Save a changed draft against its original view; keep the dialog open on failure. */
+  /** Save a changed draft against its original view; close on success or show the save error. */
   private async save() {
     // Check the save target and close the dialog if the draft is unchanged.
     if (!this.canInteract() || !this.targetReady() || !this.baselineMatches()) {
@@ -189,6 +193,7 @@ export class LayoutEditor {
       this.dispose(true);
       return;
     }
+
     // Save all profiles together, checking the target again before writing.
     this.saving = true;
     this.refresh();
@@ -197,6 +202,8 @@ export class LayoutEditor {
         throw Error("Dashboard changed; close and reopen the layout editor.");
       return applyDraft(view, this.draft);
     });
+
+    // The host may have closed the session during the save.
     if (this.disposed) return;
     this.saving = false;
     if (ok) this.dispose(true);
@@ -226,7 +233,7 @@ export class LayoutEditor {
     this.renderBoard();
   }
 
-  /** Create a labeled action button with focus metadata and interaction guards. */
+  /** Create a labeled action button that only invokes its action while mounted and enabled. */
   private button(icon: string, label: string, group: string, action: () => void, disabled = false) {
     const button = document.createElement("button");
     button.type = "button";
@@ -263,6 +270,7 @@ export class LayoutEditor {
   /** Rebuild the selected profile's column controls and restore keyboard focus. */
   private renderBoard(focusGroup?: string) {
     if (this.disposed || this.sort.active) return;
+
     // Capture keyboard focus before rebuilding the board.
     const focused = (this.dialog.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
     const group = focused?.dataset.focusGroup && (focusGroup ?? focused.dataset.focusGroup);
@@ -270,8 +278,10 @@ export class LayoutEditor {
     const lanes = this.lanes;
     this.count.value = String(lanes.length);
     this.board.style.setProperty("--draft-count", String(lanes.length));
+    // Release sortable bindings before replacing their DOM elements.
     this.sort.clear();
     this.board.replaceChildren();
+
     // Build each column and its reorder and removal controls.
     lanes.forEach((lane, col) => {
       const panel = document.createElement("div");
@@ -315,6 +325,7 @@ export class LayoutEditor {
       );
       const list = document.createElement("div");
       list.className = "layout-list";
+
       // Build each section and its movement controls.
       lane.forEach((index, slot) => {
         const item = document.createElement("div");
@@ -370,6 +381,7 @@ export class LayoutEditor {
       this.board.append(panel);
     });
     this.refresh();
+
     // Restore focus to the corresponding action or another available control.
     if (group) {
       const candidates = [
@@ -390,6 +402,7 @@ export class LayoutEditor {
       this.dispose();
       return;
     }
+
     // Synchronize drag availability and determine the current editing status.
     const unchanged = this.baselineMatches();
     const saving = this.saving || this.host.saving;
@@ -405,6 +418,7 @@ export class LayoutEditor {
           : !sortable
             ? "Drag and drop unavailable. Use the arrow controls."
             : "";
+
     // Apply the current interaction state to the controls.
     this.saveButton.disabled = busy || !ready || !unchanged;
     for (const button of this.dialog.querySelectorAll<HTMLButtonElement>(
