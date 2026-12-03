@@ -10,7 +10,10 @@ import { place } from "./dom";
 import type { Lanes, SectionMove } from "./types";
 
 type Sortable = HTMLElement & { disabled: boolean };
+// HA carries the section identity on the item and uses a comment for native rollback.
 type Item = HTMLElement & { sortableData?: unknown; placeholder?: Comment };
+
+// HA attaches detail to a plain Event; individual fields must be validated at runtime.
 interface SortDetail {
   data?: unknown;
   oldIndex?: unknown;
@@ -18,6 +21,7 @@ interface SortDetail {
   index?: unknown;
   item?: unknown;
 }
+
 /** Caller-owned snapshot of the lane order at drag start; keep it stable until completion. */
 export interface SortState {
   lanes: Lanes;
@@ -33,6 +37,7 @@ export interface SortOptions<S extends SortState> {
   valid: (state: S) => boolean;
   available?: () => boolean;
   onFailure?: (error: unknown) => void;
+  /** Notify the caller after the render lock is acquired, even for a rejected drag. */
   onStart?: () => void;
   /** Report completion once; a null move with a null reason means no move was proposed. */
   onEnd: (move: SectionMove | null, state: S | null, reason: string | null) => void;
@@ -129,7 +134,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     if (this.drag) this.drag.reason ??= reason;
   }
 
-  /** Remove all wrappers and cancel an active drag, recovering its DOM before notifying the caller. */
+  /** Remove wrappers, recover interrupted drag items and notify the caller of cancellation. */
   clear(reason = "interaction interrupted"): void {
     const drag = this.drag;
     if (drag) this.finishInteraction(drag);
@@ -179,7 +184,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     return entry;
   }
 
-  /** Release a wrapper's listeners and return its list to the original position if attached. */
+  /** Release a wrapper's listeners and return its list to the wrapper's position if attached. */
   private unmount({ sort, list, listeners }: SortableBinding): void {
     listeners.abort();
     try {
@@ -211,7 +216,9 @@ export class ConnectedSort<S extends SortState = SortState> {
       state,
       reason: valid ? null : "initial section order or save context unavailable",
       listeners: new AbortController(),
-      initialItems: [...this.entries.values()].flatMap(({ list }) => Array.from(list.children) as Item[]),
+      initialItems: [...this.entries.values()].flatMap(
+        ({ list }) => Array.from(list.children) as Item[],
+      ),
     };
     this.drag = drag;
     this.watchRelease(drag);
@@ -236,6 +243,7 @@ export class ConnectedSort<S extends SortState = SortState> {
 
     // Resolve the section identity and reported slot for the native event.
     const crossColumn = event === "item-added";
+    const expectedEvent = entry === drag.source ? "item-moved" : "item-added";
     const lanes = drag.state.lanes;
     const sourceOrder = lanes[drag.source.col];
     const destinationOrder = lanes[entry.col];
@@ -249,7 +257,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     // Accept only one proposal, with an identity belonging to the captured source.
     if (
       drag.proposal !== undefined ||
-      crossColumn === (entry === drag.source) ||
+      event !== expectedEvent ||
       !isIndex(sectionIndex) ||
       !sourceOrder.includes(sectionIndex) ||
       !destinationOrder ||
@@ -259,7 +267,7 @@ export class ConnectedSort<S extends SortState = SortState> {
       return;
     }
 
-    // A cross-column drop must move the actual item and preserve the remaining source order.
+    // Check the destination item's identity and the remaining source order for cross-column drops.
     if (
       crossColumn &&
       (!(detail?.item instanceof Element) ||
