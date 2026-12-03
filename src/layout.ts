@@ -112,6 +112,20 @@ export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove):
   return true;
 }
 
+/** Update the supplied sections' column numbers and order for one profile, preserving other settings. */
+function writeColumn(
+  sections: SectionConfig[],
+  profile: Profile,
+  col: number,
+  indices: number[],
+): void {
+  const orderKey: OrderKey = `${profile}_order`;
+  indices.forEach((index, order) => {
+    const section = sections[index];
+    section.column_layout = { ...section.column_layout, [profile]: col + 1, [orderKey]: order };
+  });
+}
+
 /**
  * Update section placement in the supplied view configuration for one profile.
  * Return false without writing for invalid or unchanged moves.
@@ -232,18 +246,4 @@ export function validatedSlot(order: number[], expected: number[], from: number)
   if (slot < 0 || order.lastIndexOf(from) !== slot || order.length !== expected.length + 1)
     return null;
   return expected.every((index, i) => order[i < slot ? i : i + 1] === index) ? slot : null;
-}
-
-/** Update the supplied sections' column numbers and order for one profile, preserving other settings. */
-function writeColumn(
-  sections: SectionConfig[],
-  profile: Profile,
-  col: number,
-  indices: number[],
-): void {
-  const orderKey: OrderKey = `${profile}_order`;
-  indices.forEach((index, order) => {
-    const section = sections[index];
-    section.column_layout = { ...section.column_layout, [profile]: col + 1, [orderKey]: order };
-  });
 }

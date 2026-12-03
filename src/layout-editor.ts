@@ -196,17 +196,21 @@ export class LayoutEditor {
   private get lanes() {
     return this.draft[this.profile];
   }
+
   private get saveButton() {
     return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
   }
+
   /** Return whether the session is active, no save is running and no drag is active. */
   private canInteract() {
     return !this.disposed && !this.saving && !this.host.saving && !this.sort.active;
   }
+
   /** Check whether the host configuration still matches the captured view. */
   private baselineMatches() {
     return HA.sameConfig(this.host.config, this.target.view);
   }
+
   /** Check whether the captured view is still editable and can be saved. */
   private targetReady() {
     return (
@@ -347,15 +351,16 @@ export class LayoutEditor {
     const list = document.createElement("div");
     list.className = "layout-list";
 
-    lanes[col].forEach((index, slot) => {
-      list.append(this.createSectionItem(lanes, col, slot, index));
+    lanes[col].forEach((_index, slot) => {
+      list.append(this.createSectionItem(lanes, col, slot));
     });
     panel.append(header, list);
     return panel;
   }
 
   /** Create a draft section item and its movement controls. */
-  private createSectionItem(lanes: Lanes, col: number, slot: number, index: number): HTMLElement {
+  private createSectionItem(lanes: Lanes, col: number, slot: number): HTMLElement {
+    const index = lanes[col][slot];
     const item = document.createElement("div");
     item.className = "layout-item";
     identify(item, index);
