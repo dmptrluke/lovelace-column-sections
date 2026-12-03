@@ -303,7 +303,6 @@ export class LayoutEditor {
     }
   }
 
-
   /** Create a column panel with controls that edit the supplied draft arrangement. */
   private createColumn(lanes: Lanes, col: number): HTMLElement {
     const panel = document.createElement("div");
