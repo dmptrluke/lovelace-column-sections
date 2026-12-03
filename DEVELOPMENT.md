@@ -1,5 +1,7 @@
 # Development
 
+See [AGENTS.md](AGENTS.md) for the engineering standard and optional engineering workflow.
+
 ## Getting started
 
 Requires Node.js 22.13 or later in the 22.x series, or Node.js 24 or newer.
