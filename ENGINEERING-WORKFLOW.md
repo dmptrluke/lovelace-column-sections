@@ -20,9 +20,9 @@ Before simplifying compatibility mechanisms, asynchronous ordering or defensive 
 
 ## 3. Assess and choose an approach
 
-Assess the existing implementation for correctness, coherent responsibilities, simplicity, platform fit, durability, maintainability and useful documentation, applying any relevant development standard. Identify what is already satisfactory as well as specific shortcomings. Consider plausible alternatives, including making no change.
+Assess the existing implementation for correctness, security and privacy, coherent responsibilities, simplicity, platform fit, durability, maintainability and useful documentation, applying any relevant development standard. Identify satisfactory aspects and specific shortcomings. Consider plausible alternatives, including retaining the implementation or adopting a different architecture.
 
-Choose changes for their demonstrated or reasonably evidenced benefits. Consider the effect on interfaces, ownership, compatibility, failure handling, callers, transition cost and verification effort. A clean-sheet design is a useful comparison, not sufficient justification for replacing working code.
+Select an approach based on reasonably evidenced benefits, risks and costs. Consider effects on responsibilities, ownership, interfaces, callers, compatibility, failure handling, transition cost and verification effort. A clean-sheet design is a useful comparison; assess whether its advantages justify changing the existing implementation.
 
 Match the verification plan to the proposed changes. Identify the guarantees at risk and the checks or tests needed to establish them. Resolve material uncertainty about requirements before making changes that depend on it; otherwise keep the scope narrow and record assumptions. Give reasons for deferring material adjacent issues and identify any residual risks. Do not introduce changes to security or other application policy without establishing the intended policy and authority to change it.
 
@@ -42,9 +42,9 @@ Report what was actually verified, against which revision, and how. Record relev
 
 ## 6. Review and refine
 
-Review the finished change as though another developer submitted it. Assess correctness, coherence, simplicity, platform fit, durability, maintainability, proportionality and documentation, using any applicable development standard. Judge the resulting implementation rather than its compliance with individual instructions. Examine substantive changes, unnecessary churn, lost guarantees, inaccurate documentation and overlooked risks.
+Review the finished change as though another developer submitted it. Assess correctness, security and privacy, coherence, simplicity, platform fit, durability, maintainability, proportionality and documentation, using any applicable development standard. Judge the resulting implementation rather than its compliance with individual instructions. Examine substantive changes, unnecessary churn, lost guarantees, inaccurate documentation and overlooked risks.
 
-For substantial or high-risk changes, use an independent reviewer or fresh context where practical. Provide the objective, constraints, exact baseline and candidate, applicable standard and access to relevant evidence. Let the reviewer form an assessment before relying on the implementer's conclusions. When evaluating the engineering process independently, first assess the implementation without the implementer's report or previous reviews, then examine the documented decisions and verification evidence. Distinguish observable outcomes from process steps that cannot be established independently.
+For substantial or high-risk changes, use an independent reviewer or fresh-context review where practical. Provide the objective, constraints, exact baseline and candidate, applicable standards and access to relevant evidence. Allow the reviewer to form an independent assessment before considering the implementer's conclusions. When evaluating the engineering process itself, first assess the implementation without the implementer's report or previous reviews, then examine the documented decisions and verification evidence. Distinguish observed outcomes and evidenced actions from process steps that cannot be independently established. State any material limitations on the independence of the review.
 
 Classify findings by significance and resolve them with targeted changes where warranted. Reverify affected guarantees. Stop when further changes offer insufficient benefit; another general refactoring pass is not a substitute for addressing specific review findings.
 
@@ -56,7 +56,5 @@ Record the outcome in proportion to the task:
 - Significant alternatives rejected and the reasons, including material issues deliberately deferred.
 - Verification results, revisions checked and limitations.
 - Remaining risks, unresolved findings and any decisions requiring approval.
-
-For trials of the standard or workflow, record the exact versions of the instructions and implementation. Distinguish defects in the code, defects in the process and defects in the standard. Keep the instructions fixed during comparable trials, evaluate amendments separately, and retain the experimental baselines.
 
 Do not merge, release or deploy changes outside the authority granted for the task.
