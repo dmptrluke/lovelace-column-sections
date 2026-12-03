@@ -67,6 +67,10 @@ export interface AdapterHost extends SaveHost, NativeHost, Pick<EventTarget, "di
   nativeSubscription: (() => void) | undefined;
 }
 
+/**
+ * Save target and dashboard references captured from Home Assistant.
+ * captureSaveContext also clones the view for later change detection.
+ */
 export interface SaveContext {
   connection: number;
   viewPath: string | undefined;
