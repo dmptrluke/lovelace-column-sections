@@ -1,7 +1,8 @@
 /**
- * Translate persisted placement metadata into lanes of section indices.
- * Configuration uses one-based column numbers; lanes and move slots use zero-based indices.
- * Drafts contain column sections only; footer sections stay in the view configuration.
+ * Responsive layout resolution and editing for Column Sections.
+ * Determines section placement for each screen profile and provides operations
+ * for editing arrangements and applying them to view configuration.
+ * Working arrangements identify sections by their configuration index.
  */
 import { profiles, limits } from "./types";
 import type {
@@ -15,7 +16,7 @@ import type {
   SectionMove,
 } from "./types";
 
-/** Coerce a configured count to an integer between 1 and max. */
+/** Coerce a configured count to an integer between 1 and max, defaulting to 1. */
 const clampCount = (n: unknown, max: number) =>
   Math.max(1, Math.min(max, Math.floor(Number(n) || 1)));
 
@@ -31,7 +32,10 @@ export function profileCount(config: ViewConfig, profile: Profile): number {
   );
 }
 
-/** Choose a profile from column capacity. Desktop needs room for at least three columns. */
+/**
+ * Choose a responsive profile by column capacity.
+ * Desktop requires room for its configured columns, with a minimum of three.
+ */
 export function activeProfile(config: ViewConfig, capacity: number): Profile {
   if (capacity <= 1) return "mobile";
   if (capacity < Math.max(3, profileCount(config, "desktop"))) return "tablet";
@@ -42,7 +46,7 @@ function isFooter(section: SectionConfig): boolean {
   return section.column_layout?.region === "footer";
 }
 
-/** Resolve ordered column and footer indices without changing the view configuration. */
+/** Calculate ordered column and footer section indices without modifying the view configuration. */
 export function resolveLayout(view: ViewConfig, profile: Profile): ResolvedLayout {
   const count = profileCount(view, profile);
   const columns: Lanes = Array.from({ length: count }, () => []);
@@ -83,7 +87,10 @@ export function createDraft(view: ViewConfig): Draft {
   };
 }
 
-/** Move a section in the supplied lanes. Return false for invalid or unchanged moves. */
+/**
+ * Move a section within the supplied column arrangement in place, clamping its destination slot.
+ * Return false without modifying the arrangement for invalid or unchanged moves.
+ */
 export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove): boolean {
   if (
     !Number.isInteger(from) ||
@@ -105,7 +112,7 @@ export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove):
   return true;
 }
 
-/** Update placement metadata for the lane's sections, preserving their other profile settings. */
+/** Write a lane's section placements to view configuration, preserving other profile settings. */
 function writeColumn(
   sections: SectionConfig[],
   profile: Profile,
@@ -119,7 +126,10 @@ function writeColumn(
   });
 }
 
-/** Apply a move to one profile in place. Return false without writing if the move has no effect. */
+/**
+ * Update section placement in the supplied view configuration for one profile.
+ * Return false without writing for invalid or unchanged moves.
+ */
 export function moveSection(view: ViewConfig, profile: Profile, move: SectionMove): boolean {
   const { columns } = resolveLayout(view, profile);
   if (!moveInColumns(columns, move)) return false;
@@ -127,7 +137,7 @@ export function moveSection(view: ViewConfig, profile: Profile, move: SectionMov
   return true;
 }
 
-/** Return resized lanes with overflow in the last column; return the original on invalid counts. */
+/** Return new lanes with overflow in the last column, or the original lanes on invalid counts. */
 export function changeColumnCount(columns: Lanes, profile: Profile, count: number): Lanes {
   if (!Number.isInteger(count) || count < 1 || count > limits[profile]) return columns;
   const next = columns.slice(0, count).map((lane) => lane.slice());
@@ -169,7 +179,10 @@ export function validateDraft(sections: SectionConfig[], draft: Draft): boolean 
   });
 }
 
-/** Apply all draft profiles in place. Return true, or throw on invalid draft before mutating the view. */
+/**
+ * Apply the draft's column counts and section placements to the view configuration in place.
+ * Return true on success; throw on an invalid draft before modifying the view.
+ */
 export function applyDraft(view: ViewConfig, draft: Draft): boolean {
   const sections = view.sections ?? [];
   if (!validateDraft(sections, draft)) throw Error("Invalid column arrangement");
@@ -227,7 +240,7 @@ export function appendPlacedSection(
   return true;
 }
 
-/** Return the moved section's unique slot if the remaining order matches, or null. */
+/** Return the moved section's unique destination slot if the other indices match expected, or null. */
 export function validatedSlot(order: number[], expected: number[], from: number): number | null {
   const slot = order.indexOf(from);
   if (slot < 0 || order.lastIndexOf(from) !== slot || order.length !== expected.length + 1)

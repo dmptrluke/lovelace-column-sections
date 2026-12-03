@@ -13,8 +13,8 @@ interface DraftSortState {
 }
 
 /**
- * Edit a local draft of all responsive layouts against a captured dashboard view.
- * Profile switches share the draft; saving applies it as one view change.
+ * Dialog for editing responsive column arrangements.
+ * Keeps changes in a local draft across profile switches until saving the captured view.
  */
 export class LayoutEditor {
   private readonly dialog = document.createElement("dialog");
@@ -164,7 +164,7 @@ export class LayoutEditor {
   private get saveButton() {
     return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
   }
-  /** Allow draft input only while the session is open and neither saving nor dragging. */
+  /** Return whether the session can accept draft input: open, not saving and not dragging. */
   private canInteract() {
     return !this.disposed && !this.saving && !this.host.saving && !this.sort.active;
   }
@@ -182,7 +182,10 @@ export class LayoutEditor {
     );
   }
 
-  /** Save a changed draft against its original view; close on success or show the save error. */
+  /**
+   * Submit the draft as a view configuration change if the original view is still current.
+   * Close on success or no changes; display errors if persistence fails.
+   */
   private async save() {
     // Check the save target and close the dialog if the draft is unchanged.
     if (!this.canInteract() || !this.targetReady() || !this.baselineMatches()) {
@@ -233,7 +236,7 @@ export class LayoutEditor {
     this.renderBoard();
   }
 
-  /** Create a labeled action button that only invokes its action while mounted and enabled. */
+  /** Create a labeled action button with focus metadata and guards against stale or disabled actions. */
   private button(icon: string, label: string, group: string, action: () => void, disabled = false) {
     const button = document.createElement("button");
     button.type = "button";
@@ -262,7 +265,7 @@ export class LayoutEditor {
     );
   }
 
-  /** Move a draft section and redraw the board if its position changed. */
+  /** Move a section in the local draft and redraw the board if its position changed. */
   private move(move: SectionMove) {
     if (moveInColumns(this.lanes, move)) this.renderBoard();
   }

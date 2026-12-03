@@ -26,9 +26,8 @@ interface ColumnElement extends HTMLDivElement {
   add: HTMLButtonElement | null;
 }
 /**
- * Home Assistant supplies the view configuration and native section elements.
- * Resolve their placement for the current width and move their wrappers as the layout changes.
- * Editing uses the Home Assistant adapter to save configuration changes.
+ * Responsive dashboard view for Column Sections.
+ * Arranges Home Assistant's native sections and coordinates editing and configuration saves.
  */
 export class Composition extends HTMLElement implements AdapterHost {
   config!: ViewConfig;
@@ -149,7 +148,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.adoptReplacements();
     this.unmountEditor();
   }
-  /** Replace the view configuration and schedule a render. */
+  /** Accept the view configuration, invalidate any drag and schedule a render. */
   setConfig(c: ViewConfig) {
     this.mainSort.invalidate();
     this.config = c;
@@ -163,7 +162,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     this._sections = next.slice();
     this.schedule();
   }
-  /** Return the current section array, including entries supplied by Home Assistant. */
+  /** Return the current mutable section array, including unresolved entries from Home Assistant. */
   get sections(): unknown[] {
     return this._sections;
   }
@@ -276,7 +275,10 @@ export class Composition extends HTMLElement implements AdapterHost {
     if (footer !== this.nativeFooter) this.nativeFooter?.remove();
     this.nativeFooter = footer;
   }
-  /** Apply a configuration change through the Home Assistant adapter. */
+  /**
+   * Submit a view configuration change for persistence through Home Assistant.
+   * Resolve to true on success, or false if saving is skipped, unavailable or fails.
+   */
   save(change: ViewChange) {
     return HA.updateView(this, change);
   }
@@ -460,7 +462,10 @@ export class Composition extends HTMLElement implements AdapterHost {
     session.open(this.root);
     this.schedule();
   }
-  /** Adopt matching native replacement sections, invalidating an active drag when any change. */
+  /**
+   * Adopt matching native section replacements in the section array and wrappers.
+   * Return true and invalidate dragging if any section was replaced.
+   */
   private adoptReplacements(): boolean {
     let changed = false;
     for (const [section, wrapper] of this._wrappers) {
@@ -495,7 +500,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     }
   }
 
-  /** Reconcile native section wrappers and columns with the resolved layout. */
+  /** Arrange native section elements in the DOM according to the resolved layout, reusing wrappers. */
   placeSections({ columns, footer }: ResolvedLayout) {
     const count = columns.length;
     // Resolve configured indices to unique native elements for this view.
@@ -569,7 +574,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     }
     requiredElement(this.root, ".compat-warning").textContent = issues.join(" ");
   }
-  /** Resolve and render the current profile, then synchronize editing UI and diagnostics. */
+  /** Calculate placement for the current profile and update the DOM, editing UI and diagnostics. */
   renderView() {
     if (this.drag) return;
 
