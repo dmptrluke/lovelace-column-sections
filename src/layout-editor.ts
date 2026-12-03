@@ -180,7 +180,7 @@ export class LayoutEditor {
 
   /** Save a changed draft against its original view; keep the dialog open on failure. */
   private async save() {
-    // Check the save target and discard unchanged drafts.
+    // Check the save target and close the dialog if the draft is unchanged.
     if (!this.canInteract() || !this.targetReady() || !this.baselineMatches()) {
       this.refresh();
       return;
@@ -262,8 +262,8 @@ export class LayoutEditor {
 
   /** Rebuild the selected profile's column controls and restore keyboard focus. */
   private renderBoard(focusGroup?: string) {
-    // Capture keyboard focus before rebuilding the board.
     if (this.disposed || this.sort.active) return;
+    // Capture keyboard focus before rebuilding the board.
     const focused = (this.dialog.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
     const group = focused?.dataset.focusGroup && (focusGroup ?? focused.dataset.focusGroup);
     const action = focused?.dataset.action;

@@ -110,7 +110,7 @@ export class Composition extends HTMLElement implements AdapterHost {
         }
       },
     });
-    // Mount the view template and start observing size and section changes.
+    // Mount the view template and prepare the size and section observers.
     this.root.innerHTML = viewTemplate;
     this.page = requiredElement<HTMLElement>(this.root, ".wrapper");
     this.grid = requiredElement<HTMLDivElement>(this.root, ".columns");
@@ -167,7 +167,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     this._badges = b || [];
     this.schedule();
   }
-  /** Update the Home Assistant context and propagate it to mounted native editors. */
+  /** Update the Home Assistant context and pass it to mounted native components. */
   set hass(h: HassContext | undefined) {
     const changedAvailability = !!this._hass !== !!h;
     this._hass = h;
@@ -213,7 +213,7 @@ export class Composition extends HTMLElement implements AdapterHost {
   get path() {
     return this._path;
   }
-  /** Queue a single render while the view is connected and not being dragged. */
+  /** Coalesce render requests; render when connected, configured and not dragging. */
   schedule() {
     if (this._pending) return;
     this._pending = true;
@@ -222,7 +222,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       if (this.isConnected && this.config && !this.drag) this.renderView();
     });
   }
-  /** Return how many minimum-width columns fit in the available view width. */
+  /** Calculate column capacity from the view width and CSS sizing, with a minimum of one. */
   capacity() {
     const pixels = (value: string, fallback: number) => {
       const parsed = parseFloat(value);

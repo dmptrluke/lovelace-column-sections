@@ -88,7 +88,6 @@ export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove):
     !Number.isInteger(slot)
   )
     return false;
-  // Locate the section and its destination.
   const source = columns.find((lane) => lane.includes(from));
   if (!source) return false;
   const destination = columns[col];
@@ -96,7 +95,6 @@ export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove):
   // The requested slot refers to the destination after removing the moved section.
   const target = Math.max(0, Math.min(slot, destination.length - (source === destination ? 1 : 0)));
   if (source === destination && previous === target) return false;
-  // Apply the move.
   source.splice(previous, 1);
   destination.splice(target, 0, from);
   return true;
@@ -124,22 +122,20 @@ export function moveSection(view: ViewConfig, profile: Profile, move: SectionMov
   return true;
 }
 
-/** Return resized lanes, moving overflow sections into the last remaining column. */
+/** Return resized lanes with overflow in the last column; return the original on invalid counts. */
 export function changeColumnCount(columns: Lanes, profile: Profile, count: number): Lanes {
   if (!Number.isInteger(count) || count < 1 || count > limits[profile]) return columns;
-  // Copy retained columns and collect overflow in the last column.
   const next = columns.slice(0, count).map((lane) => lane.slice());
   while (next.length < count) next.push([]);
   next[count - 1].push(...columns.slice(count).flat());
   return next;
 }
 
-/** Return lanes with one column removed and its sections transferred to a neighbour. */
+/** Remove a column and return new lanes, merging its sections left (or right for the first). */
 export function removeColumn(columns: Lanes, index: number): Lanes {
   if (columns.length <= 1 || !Number.isInteger(index) || index < 0 || index >= columns.length)
     return columns;
   const next = columns.map((lane) => lane.slice());
-  // Move the removed column into its nearest remaining neighbour.
   const removed = next.splice(index, 1)[0];
   if (index === 0) next[0].unshift(...removed);
   else next[index - 1].push(...removed);
@@ -220,7 +216,7 @@ export function appendPlacedSection(
   return true;
 }
 
-/** Return the moved section's slot if the other indices retain their order, or null. */
+/** Return the moved section's unique slot if the remaining order matches, or null. */
 export function validatedSlot(order: number[], expected: number[], from: number): number | null {
   const slot = order.indexOf(from);
   if (slot < 0 || order.lastIndexOf(from) !== slot || order.length !== expected.length + 1)
