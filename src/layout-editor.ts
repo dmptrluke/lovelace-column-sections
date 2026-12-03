@@ -152,6 +152,41 @@ export class LayoutEditor {
     this.onClose(restoreFocus);
   }
 
+  /** Update control availability and status, closing the dialog if its target changed. */
+  refresh(ready = this.targetReady()) {
+    if (this.disposed) return;
+    if (!HA.currentTarget(this.host, this.target) || !this.host._edit) {
+      this.dispose();
+      return;
+    }
+
+    // Synchronize drag availability and determine the current editing status.
+    const unchanged = this.baselineMatches();
+    const saving = this.saving || this.host.saving;
+    const busy = saving || this.sort.active;
+    this.sort.sync([...this.board.querySelectorAll<HTMLElement>(".layout-list")], !saving);
+    const sortable = HA.available(this.host, "ha-sortable");
+    requiredElement(this.dialog, ".layout-status").textContent = this.saving
+      ? "Saving layout…"
+      : !unchanged
+        ? "Dashboard changed; close and reopen the layout editor."
+        : !ready
+          ? "Layout saving unavailable: dashboard context or section content is incomplete."
+          : !sortable
+            ? "Drag and drop unavailable. Use the arrow controls."
+            : "";
+
+    // Apply the current interaction state to the controls.
+    this.saveButton.disabled = busy || !ready || !unchanged;
+    for (const button of this.dialog.querySelectorAll<HTMLButtonElement>(
+      "button:not(.layout-save)",
+    ))
+      button.disabled = busy || button.dataset.unavailable === "true";
+    this.count.disabled = busy || limits[this.profile] === 1;
+    for (const handle of this.board.querySelectorAll<HTMLElement>(".layout-handle"))
+      handle.hidden = saving || !sortable;
+  }
+
   /** Close the dialog when no save or drag is in progress. */
   private requestClose() {
     if (this.canInteract()) this.dispose(true);
@@ -236,11 +271,153 @@ export class LayoutEditor {
     this.renderBoard();
   }
 
+  /** Rebuild the selected profile's column controls and restore keyboard focus. */
+  private renderBoard(focusGroup?: string) {
+    if (this.disposed || this.sort.active) return;
+
+    // Capture keyboard focus before rebuilding the board.
+    const focused = (this.dialog.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
+    const group = focused?.dataset.focusGroup && (focusGroup ?? focused.dataset.focusGroup);
+    const action = focused?.dataset.action;
+    const lanes = this.lanes;
+    this.count.value = String(lanes.length);
+    this.board.style.setProperty("--draft-count", String(lanes.length));
+    // Release sortable bindings before replacing their DOM elements.
+    this.sort.clear();
+    this.board.replaceChildren();
+
+    // Build the selected profile's columns.
+    lanes.forEach((_lane, col) => this.board.append(this.createColumn(lanes, col)));
+    this.refresh();
+
+    // Restore focus to the corresponding action or another available control.
+    if (group) {
+      const candidates = [
+        ...this.board.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
+      ].filter((button) => button.dataset.focusGroup === group);
+      (
+        candidates.find((button) => button.dataset.action === action) ??
+        candidates[0] ??
+        this.tabs[profiles.indexOf(this.profile)]
+      )?.focus();
+    }
+  }
+
+
+  /** Create a column panel with controls that edit the supplied draft arrangement. */
+  private createColumn(lanes: Lanes, col: number): HTMLElement {
+    const panel = document.createElement("div");
+    panel.className = "layout-lane";
+    const header = document.createElement("div");
+    header.className = "layout-lane-head";
+    const name = document.createElement("span");
+    const title = "Column " + (col + 1);
+    name.textContent = title;
+    const shift = (delta: number) => {
+      [lanes[col], lanes[col + delta]] = [lanes[col + delta], lanes[col]];
+      this.renderBoard("column-" + (col + delta));
+    };
+    const columnGroup = "column-" + col;
+    header.append(
+      name,
+      this.createActionButton(
+        "mdi:chevron-left",
+        "Move " + title + " left",
+        columnGroup,
+        () => shift(-1),
+        col === 0,
+      ),
+      this.createActionButton(
+        "mdi:chevron-right",
+        "Move " + title + " right",
+        columnGroup,
+        () => shift(1),
+        col === lanes.length - 1,
+      ),
+      this.createActionButton(
+        "mdi:close",
+        "Remove " + title,
+        columnGroup,
+        () => {
+          this.draft[this.profile] = removeColumn(lanes, col);
+          this.renderBoard();
+        },
+        lanes.length === 1,
+      ),
+    );
+    const list = document.createElement("div");
+    list.className = "layout-list";
+
+    lanes[col].forEach((index, slot) => {
+      list.append(this.createSectionItem(lanes, col, slot, index));
+    });
+    panel.append(header, list);
+    return panel;
+  }
+
+  /** Create a draft section item and its movement controls. */
+  private createSectionItem(lanes: Lanes, col: number, slot: number, index: number): HTMLElement {
+    const item = document.createElement("div");
+    item.className = "layout-item";
+    identify(item, index);
+    const top = document.createElement("div");
+    top.className = "layout-item-top section-actions";
+    const handle = iconElement("mdi:drag");
+    handle.className = "layout-handle handle";
+    handle.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.className = "layout-item-title";
+    const sectionName = this.sectionLabel(index);
+    label.textContent = sectionName;
+    top.append(handle, label);
+    const controls = document.createElement("div");
+    controls.className = "layout-item-controls";
+    const sectionGroup = "section-" + index;
+    controls.append(
+      this.createActionButton(
+        "mdi:chevron-left",
+        "Move " + sectionName + " left",
+        sectionGroup,
+        () => this.moveDraftSection({ from: index, col: col - 1, slot: lanes[col - 1].length }),
+        col === 0,
+      ),
+      this.createActionButton(
+        "mdi:chevron-up",
+        "Move " + sectionName + " up",
+        sectionGroup,
+        () => this.moveDraftSection({ from: index, col, slot: slot - 1 }),
+        slot === 0,
+      ),
+      this.createActionButton(
+        "mdi:chevron-down",
+        "Move " + sectionName + " down",
+        sectionGroup,
+        () => this.moveDraftSection({ from: index, col, slot: slot + 1 }),
+        slot === lanes[col].length - 1,
+      ),
+      this.createActionButton(
+        "mdi:chevron-right",
+        "Move " + sectionName + " right",
+        sectionGroup,
+        () => this.moveDraftSection({ from: index, col: col + 1, slot: lanes[col + 1].length }),
+        col === lanes.length - 1,
+      ),
+    );
+    item.append(top, controls);
+    return item;
+  }
+
   /**
    * Create a labeled action button with metadata for restoring focus.
    * Invoke its action only while the button is on the board, enabled and editing is allowed.
    */
-  private button(icon: string, label: string, group: string, action: () => void, disabled = false) {
+  private createActionButton(
+    icon: string,
+    label: string,
+    group: string,
+    action: () => void,
+    disabled = false,
+  ) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "layout-icon";
@@ -258,7 +435,7 @@ export class LayoutEditor {
   }
 
   /** Return a section label from its heading, title, strategy or index. */
-  private label(index: number) {
+  private sectionLabel(index: number) {
     const section = this.target.view.sections?.[index];
     return (
       section?.cards?.find((card) => card.type === "heading" && card.heading)?.heading ||
@@ -269,170 +446,7 @@ export class LayoutEditor {
   }
 
   /** Move a section in the local draft and redraw the board if its position changed. */
-  private move(move: SectionMove) {
+  private moveDraftSection(move: SectionMove) {
     if (moveInColumns(this.lanes, move)) this.renderBoard();
-  }
-
-  /** Rebuild the selected profile's column controls and restore keyboard focus. */
-  private renderBoard(focusGroup?: string) {
-    if (this.disposed || this.sort.active) return;
-
-    // Capture keyboard focus before rebuilding the board.
-    const focused = (this.dialog.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
-    const group = focused?.dataset.focusGroup && (focusGroup ?? focused.dataset.focusGroup);
-    const action = focused?.dataset.action;
-    const lanes = this.lanes;
-    this.count.value = String(lanes.length);
-    this.board.style.setProperty("--draft-count", String(lanes.length));
-    // Release sortable bindings before replacing their DOM elements.
-    this.sort.clear();
-    this.board.replaceChildren();
-
-    // Build each column and its reorder and removal controls.
-    lanes.forEach((lane, col) => {
-      const panel = document.createElement("div");
-      panel.className = "layout-lane";
-      const header = document.createElement("div");
-      header.className = "layout-lane-head";
-      const name = document.createElement("span");
-      const title = "Column " + (col + 1);
-      name.textContent = title;
-      const shift = (delta: number) => {
-        [lanes[col], lanes[col + delta]] = [lanes[col + delta], lanes[col]];
-        this.renderBoard("column-" + (col + delta));
-      };
-      const columnGroup = "column-" + col;
-      header.append(
-        name,
-        this.button(
-          "mdi:chevron-left",
-          "Move " + title + " left",
-          columnGroup,
-          () => shift(-1),
-          col === 0,
-        ),
-        this.button(
-          "mdi:chevron-right",
-          "Move " + title + " right",
-          columnGroup,
-          () => shift(1),
-          col === lanes.length - 1,
-        ),
-        this.button(
-          "mdi:close",
-          "Remove " + title,
-          columnGroup,
-          () => {
-            this.draft[this.profile] = removeColumn(lanes, col);
-            this.renderBoard();
-          },
-          lanes.length === 1,
-        ),
-      );
-      const list = document.createElement("div");
-      list.className = "layout-list";
-
-      // Build each section and its movement controls.
-      lane.forEach((index, slot) => {
-        const item = document.createElement("div");
-        item.className = "layout-item";
-        identify(item, index);
-        const top = document.createElement("div");
-        top.className = "layout-item-top section-actions";
-        const handle = iconElement("mdi:drag");
-        handle.className = "layout-handle handle";
-        handle.setAttribute("aria-hidden", "true");
-        const label = document.createElement("span");
-        label.className = "layout-item-title";
-        const sectionName = this.label(index);
-        label.textContent = sectionName;
-        top.append(handle, label);
-        const controls = document.createElement("div");
-        controls.className = "layout-item-controls";
-        const sectionGroup = "section-" + index;
-        controls.append(
-          this.button(
-            "mdi:chevron-left",
-            "Move " + sectionName + " left",
-            sectionGroup,
-            () => this.move({ from: index, col: col - 1, slot: lanes[col - 1].length }),
-            col === 0,
-          ),
-          this.button(
-            "mdi:chevron-up",
-            "Move " + sectionName + " up",
-            sectionGroup,
-            () => this.move({ from: index, col, slot: slot - 1 }),
-            slot === 0,
-          ),
-          this.button(
-            "mdi:chevron-down",
-            "Move " + sectionName + " down",
-            sectionGroup,
-            () => this.move({ from: index, col, slot: slot + 1 }),
-            slot === lane.length - 1,
-          ),
-          this.button(
-            "mdi:chevron-right",
-            "Move " + sectionName + " right",
-            sectionGroup,
-            () => this.move({ from: index, col: col + 1, slot: lanes[col + 1].length }),
-            col === lanes.length - 1,
-          ),
-        );
-        item.append(top, controls);
-        list.append(item);
-      });
-      panel.append(header, list);
-      this.board.append(panel);
-    });
-    this.refresh();
-
-    // Restore focus to the corresponding action or another available control.
-    if (group) {
-      const candidates = [
-        ...this.board.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
-      ].filter((button) => button.dataset.focusGroup === group);
-      (
-        candidates.find((button) => button.dataset.action === action) ??
-        candidates[0] ??
-        this.tabs[profiles.indexOf(this.profile)]
-      )?.focus();
-    }
-  }
-
-  /** Update control availability and status, closing the dialog if its target changed. */
-  refresh(ready = this.targetReady()) {
-    if (this.disposed) return;
-    if (!HA.currentTarget(this.host, this.target) || !this.host._edit) {
-      this.dispose();
-      return;
-    }
-
-    // Synchronize drag availability and determine the current editing status.
-    const unchanged = this.baselineMatches();
-    const saving = this.saving || this.host.saving;
-    const busy = saving || this.sort.active;
-    this.sort.sync([...this.board.querySelectorAll<HTMLElement>(".layout-list")], !saving);
-    const sortable = HA.available(this.host, "ha-sortable");
-    requiredElement(this.dialog, ".layout-status").textContent = this.saving
-      ? "Saving layout…"
-      : !unchanged
-        ? "Dashboard changed; close and reopen the layout editor."
-        : !ready
-          ? "Layout saving unavailable: dashboard context or section content is incomplete."
-          : !sortable
-            ? "Drag and drop unavailable. Use the arrow controls."
-            : "";
-
-    // Apply the current interaction state to the controls.
-    this.saveButton.disabled = busy || !ready || !unchanged;
-    for (const button of this.dialog.querySelectorAll<HTMLButtonElement>(
-      "button:not(.layout-save)",
-    ))
-      button.disabled = busy || button.dataset.unavailable === "true";
-    this.count.disabled = busy || limits[this.profile] === 1;
-    for (const handle of this.board.querySelectorAll<HTMLElement>(".layout-handle"))
-      handle.hidden = saving || !sortable;
   }
 }

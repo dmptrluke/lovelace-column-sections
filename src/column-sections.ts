@@ -224,6 +224,39 @@ export class Composition extends HTMLElement implements AdapterHost {
       if (this.isConnected && this.config && !this.drag) this.renderView();
     });
   }
+  /** Calculate placement for the current profile and update the DOM, editing UI and diagnostics. */
+  renderView() {
+    if (this.drag) return;
+
+    // Adopt replacements and pause observation while rearranging the DOM.
+    this.adoptReplacements();
+    this.sectionObserver.disconnect();
+
+    // Resolve the layout and apply its sizing.
+    const profile = this.profile();
+    const layout = resolveLayout(this.config, profile);
+    this.renderedProfile = profile;
+    const count = layout.columns.length;
+    this.toggleAttribute("editing", this._edit);
+    this.page.style.setProperty("--count", String(count));
+    this.page.style.setProperty(
+      "--section-gap",
+      (this.config.column_layout?.section_gap ?? 24) + "px",
+    );
+
+    // Place sections, header and footer.
+    this.placeSections(layout);
+    this.headerFooter();
+
+    // Refresh editing controls and diagnostics before resuming observation.
+    const status = HA.sectionState(this);
+    const ready = status.ready && HA.canSave(this);
+    this.updateEditor(ready);
+    this.updateDiagnostics(status, ready);
+    this.layoutEditor?.refresh(ready);
+    this.observeSections();
+  }
+
   /** Calculate column capacity from the view width and CSS sizing, with a minimum of one. */
   capacity() {
     const pixels = (value: string, fallback: number) => {
@@ -508,27 +541,27 @@ export class Composition extends HTMLElement implements AdapterHost {
   placeSections({ columns, footer }: ResolvedLayout) {
     const count = columns.length;
     // Resolve configured indices to unique native elements for this view.
-    const desired = new Set<HTMLElement>();
-    const resolveLane = (indices: number[]) =>
+    const desiredSections = new Set<HTMLElement>();
+    const resolveSections = (indices: number[]) =>
       indices.flatMap((index) => {
         const section = this._sections[index];
         if (
           !(section instanceof HTMLElement) ||
-          desired.has(section) ||
+          desiredSections.has(section) ||
           !HA.sectionPathMatches(section, this._path, index)
         )
           return [];
-        desired.add(section);
+        desiredSections.add(section);
         return [{ index, section }];
       });
-    const lanes = columns.map(resolveLane);
-    const footerLane = resolveLane(footer);
+    const lanes = columns.map(resolveSections);
+    const footerLane = resolveSections(footer);
 
     // Remove obsolete wrappers and prepare the required columns.
-    for (const [s, w] of this._wrappers)
-      if (!desired.has(s)) {
-        w.node.remove();
-        this._wrappers.delete(s);
+    for (const [section, wrapper] of this._wrappers)
+      if (!desiredSections.has(section)) {
+        wrapper.node.remove();
+        this._wrappers.delete(section);
       }
     while (this._cols.length < count) {
       const col = this.makeColumn(this._cols.length);
@@ -537,8 +570,8 @@ export class Composition extends HTMLElement implements AdapterHost {
     }
 
     // Reuse existing wrappers so native section elements survive layout changes.
-    const placeLane = (
-      items: ReturnType<typeof resolveLane>,
+    const placeLaneSections = (
+      items: ReturnType<typeof resolveSections>,
       parent: HTMLElement,
       isFooter: boolean,
     ) => {
@@ -554,8 +587,8 @@ export class Composition extends HTMLElement implements AdapterHost {
         place(parent, wrapper.node, position++);
       }
     };
-    lanes.forEach((items, col) => placeLane(items, this._cols[col], false));
-    placeLane(footerLane, this.footer, true);
+    lanes.forEach((items, col) => placeLaneSections(items, this._cols[col], false));
+    placeLaneSections(footerLane, this.footer, true);
 
     // Remove surplus columns only after relocating their sections.
     while (this._cols.length > count) this._cols.pop()!.lane.remove();
@@ -577,37 +610,5 @@ export class Composition extends HTMLElement implements AdapterHost {
       if (!HA.nativePickerAvailable()) issues.push("Native Add section loading or unavailable.");
     }
     requiredElement(this.root, ".compat-warning").textContent = issues.join(" ");
-  }
-  /** Calculate placement for the current profile and update the DOM, editing UI and diagnostics. */
-  renderView() {
-    if (this.drag) return;
-
-    // Adopt replacements and pause observation while rearranging the DOM.
-    this.adoptReplacements();
-    this.sectionObserver.disconnect();
-
-    // Resolve the layout and apply its sizing.
-    const profile = this.profile();
-    const layout = resolveLayout(this.config, profile);
-    this.renderedProfile = profile;
-    const count = layout.columns.length;
-    this.toggleAttribute("editing", this._edit);
-    this.page.style.setProperty("--count", String(count));
-    this.page.style.setProperty(
-      "--section-gap",
-      (this.config.column_layout?.section_gap ?? 24) + "px",
-    );
-
-    // Place sections, header and footer.
-    this.placeSections(layout);
-    this.headerFooter();
-
-    // Refresh editing controls and diagnostics before resuming observation.
-    const status = HA.sectionState(this);
-    const ready = status.ready && HA.canSave(this);
-    this.updateEditor(ready);
-    this.updateDiagnostics(status, ready);
-    this.layoutEditor?.refresh(ready);
-    this.observeSections();
   }
 }

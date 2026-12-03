@@ -53,19 +53,45 @@ npm run format
 | `native-components.ts` | Native component loading and compatibility checks.                 |
 | `styles.ts`            | View and editor styles.                                            |
 
-## Code documentation and comments
+## Code structure and design
 
-- **Make the flow easy to follow.** Start from the entry point and make the main path visible through clear names and well-ordered code. A new reader should be able to trace an input through the decisions that determine the result.
+- **Preserve behaviour, not implementation.** Treat existing code as reference material, not a constraint. Distinguish genuine compatibility requirements from unnecessary legacy baggage. Prefer the simplest coherent architecture over the smallest possible diff.
+- **Design for the target platform.** Use the language, framework and platform's strengths. Prefer established capabilities over custom mechanisms that serve the same purpose.
+- **Make the main path easy to follow.** Start from the entry point and arrange code so a reader can trace an input through the decisions and operations that determine the result. Keep the main flow visible rather than distributing it across layers of indirection.
+- **Use meaningful names.** Name functions, variables and types according to their roles in the application. Use consistent terminology for related concepts. Prefer names that communicate purpose over names that describe incidental implementation details.
+- **Keep responsibilities clear.** Each function, class and module should have a coherent purpose. Separate calculating a result from acting on it where that distinction matters. Keep application policy separate from the mechanisms used to implement it.
+- **Make state and ownership clear.** Establish where information is held, who can modify it and when changes take effect. Distinguish calculated results, local state, configuration and persisted data. Avoid maintaining multiple representations of the same state without a clear need.
+- **Keep related code together.** Arrange declarations and functions in an order that helps readers understand their relationships. Keep closely related operations near one another. Put shared concepts in an appropriate common location.
+- **Keep helpers where they clarify the flow.** A helper earns its place by doing one clear job. Combine small helpers when a reader has to jump between them to understand a single operation. Extract substantial operations when doing so makes the calling code easier to understand. Keep separate jobs separate.
+- **Make decisions and failure paths visible.** Keep important conditions, validation and error handling easy to locate. Use straightforward control flow and avoid unnecessary nesting. Handle realistic failures at the appropriate layer.
+- **Keep complexity proportionate.** Introduce abstractions, dependencies, configuration options and additional state when they serve an identifiable purpose. Avoid designing for hypothetical requirements at the expense of current readability.
+- **Improve the code where documentation exposes complexity.** If an operation is difficult to explain, consider whether its structure or responsibilities need improvement. Do not compensate for unnecessarily complicated code with more comments.
+
+## Documentation and comments
+
 - **Introduce the module.** Briefly explain its purpose and main responsibilities within the application. Introduce any central concepts a reader needs to understand the code. Leave details to the relevant functions and types.
-- **Give each non-trivial named function a short docstring.** Say what the function is for and what callers can rely on. Prefer an accurate, useful contract over a shorter but incomplete description. Include return conditions, mutation, side effects, failure behaviour and assumptions where callers rely on them. Trivial accessors and self-explanatory callbacks do not need redundant documentation.
-- **Be precise about who does the work.** A classifier returns a decision. The caller acts on it. Make clear what a function operates on and what it changes. Distinguish calculating a result, modifying local state, updating configuration and persisting changes. Use consistent terminology across related operations.
+- **Give each non-trivial named function a short docstring.** Say what the function is for and what callers can rely on. Include return conditions, mutation, side effects, failure behaviour and assumptions where they matter. Prefer an accurate, useful contract over a shorter but incomplete description. Trivial accessors and self-explanatory callbacks do not need redundant documentation.
+- **Be precise about who does the work.** A classifier returns a decision. The caller acts on it. Describe each function's own responsibility, what it operates on and what it changes. Use terminology consistently across related operations.
+- **Document important data representations.** Explain conventions, constraints and relationships that are not apparent from the types alone. Keep these explanations alongside the relevant types or declarations.
 - **Add chapter markers in longer functions.** Put short comments before meaningful stages so readers can scan the flow. Use whitespace to separate stages where it improves readability. Avoid narrating individual operations.
 - **Explain the reasoning where it matters.** Put a brief comment next to a surprising decision, an ordering requirement, an invariant or an assumption the code relies on. Use a small example if it explains the rule faster. Give complex ideas enough explanation to be understood.
 - **Keep the wording plain and brief.** State what happens directly. Use technical terms when they add precision. Focus on current behaviour and leave setup instructions, migration details and operational guidance in the project docs.
-- **Keep helpers where they clarify the flow.** A helper earns its place by doing one clear job. Combine small helpers when a reader has to jump between them to understand a single operation. Keep separate jobs separate. If documentation exposes unnecessary complexity, consider improving the code rather than adding more comments.
-- **Review documentation alongside the code.** Check that comments accurately describe the implementation, communicate useful guarantees and remain consistent with the surrounding code. When revising documentation, preserve useful context and guarantees that remain accurate. Remove comments that merely repeat clear names or expressions.
+- **Review documentation alongside the code.** Check that comments accurately describe the implementation and communicate useful context and guarantees. When revising documentation, preserve useful information that remains accurate. Remove comments that merely repeat clear names or expressions.
 
-Review question: Can an unfamiliar developer understand the code's purpose, follow its main path and use its interfaces correctly?
+## Review criteria
+
+Review the finished implementation as though another developer had submitted it.
+
+- **Correctness:** Does it reliably deliver the intended behaviour?
+- **Coherence:** Is there one clear implementation of each responsibility?
+- **Simplicity:** Could we achieve the same result with fewer concepts, states or mechanisms?
+- **Platform fit:** Are we taking advantage of platform capabilities?
+- **Durability:** Does it handle realistic failures and upstream changes gracefully?
+- **Maintainability:** Would an unfamiliar developer understand it readily?
+- **Proportionality:** Is the complexity justified by the problem being solved?
+- **Documentation:** Can an unfamiliar developer understand the code's purpose, follow its main path and use its interfaces correctly?
+
+A particularly useful question: If this application didn't already exist, would I build it this way?
 
 ## Home Assistant integration
 
