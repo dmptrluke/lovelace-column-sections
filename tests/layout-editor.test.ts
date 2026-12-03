@@ -169,6 +169,28 @@ it("preserves focus on repeated arrow movement and retains stable profile contro
   expect(x.host.root.activeElement).toBe(button(dialog, "Move Alpha up"));
   expect([...dialog.querySelectorAll(".layout-tabs button")]).toEqual(tabs);
 });
+it("ignores section and column actions from a replaced draft board", () => {
+  const x = setup(),
+    dialog = x.open();
+  const oldMove = button(dialog, "Move Alpha down");
+  const oldRemove = button(dialog, "Remove Column 2");
+  oldMove.click();
+  expect(labels(dialog)).toEqual(["Beta", "Alpha", "Gamma"]);
+  expect(oldMove.isConnected).toBe(false);
+  expect(oldRemove.isConnected).toBe(false);
+  oldMove.click();
+  oldRemove.click();
+  expect(labels(dialog)).toEqual(["Beta", "Alpha", "Gamma"]);
+  expect(dialog.querySelectorAll(".layout-list")).toHaveLength(3);
+  choose(dialog, "Tablet");
+  expect(labels(dialog)).toEqual(["Alpha", "Beta", "Gamma"]);
+  expect(dialog.querySelectorAll(".layout-list")).toHaveLength(2);
+  oldMove.click();
+  oldRemove.click();
+  expect(labels(dialog)).toEqual(["Alpha", "Beta", "Gamma"]);
+  expect(dialog.querySelectorAll(".layout-list")).toHaveLength(2);
+  expect(x.saveConfig).not.toHaveBeenCalled();
+});
 it("closes the session when switching to an identical view at another path", async () => {
   const x = setup(),
     dialog = x.open();
