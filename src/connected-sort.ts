@@ -58,8 +58,9 @@ interface DragTransaction<S extends SortState> {
   proposal?: SectionMove;
   reason: string | null;
   listeners: AbortController;
-  // Retain the original nodes, including fallback ghosts that native code may detach.
   initialItems: Item[];
+  // Capture fallback clone identities before native code can detach or modify them.
+  fallbackGhosts: Item[];
   releaseTimer?: ReturnType<typeof setTimeout>;
 }
 
@@ -140,7 +141,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     if (drag) this.finishInteraction(drag);
     for (const entry of this.entries.values()) this.unmount(entry);
     if (drag) {
-      this.restoreInterruptedItems(drag.source.list, drag.initialItems);
+      this.restoreInterruptedItems(drag);
       this.options.onEnd(null, drag.state, drag.reason ?? reason);
     }
   }
@@ -211,14 +212,22 @@ export class ConnectedSort<S extends SortState = SortState> {
       !entry.sort.disabled &&
       this.entries.size === state.lanes.length &&
       this.matchesLaneOrder(state.lanes);
+    // Classify the original nodes once, while native fallback markers are present.
+    const initialItems: Item[] = [];
+    const fallbackGhosts: Item[] = [];
+    for (const { list } of this.entries.values()) {
+      for (const item of Array.from(list.children) as Item[]) {
+        if (item.classList.contains("sortable-fallback")) fallbackGhosts.push(item);
+        else initialItems.push(item);
+      }
+    }
     const drag: DragTransaction<S> = {
       source: entry,
       state,
       reason: valid ? null : "initial section order or save context unavailable",
       listeners: new AbortController(),
-      initialItems: [...this.entries.values()].flatMap(
-        ({ list }) => Array.from(list.children) as Item[],
-      ),
+      initialItems,
+      fallbackGhosts,
     };
     this.drag = drag;
     this.watchRelease(drag);
@@ -286,9 +295,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     const expected = destinationOrder.filter((i) => i !== sectionIndex);
     const actualSlot = validatedSlot(sectionOrder(entry.list), expected, sectionIndex);
     // SortableJS computes newIndex before removing its touch fallback ghost.
-    const fallbackOffset =
-      entry === drag.source &&
-      drag.initialItems.some((item) => item.classList.contains("sortable-fallback"));
+    const fallbackOffset = entry === drag.source && drag.fallbackGhosts.length > 0;
     if (
       actualSlot === null ||
       (actualSlot !== reportedSlot && !(fallbackOffset && reportedSlot === actualSlot + 1))
@@ -347,7 +354,7 @@ export class ConnectedSort<S extends SortState = SortState> {
       "pointercancel",
       () => {
         // Native HTML dragging itself emits pointercancel; fallback dragging has a ghost.
-        if (drag.initialItems.some((item) => item.classList.contains("sortable-fallback"))) {
+        if (drag.fallbackGhosts.length > 0) {
           this.invalidate("pointer gesture cancelled");
           released();
         }
@@ -378,15 +385,12 @@ export class ConnectedSort<S extends SortState = SortState> {
   }
 
   /** Recover captured items and remove native drag artefacts after interrupted rollback. */
-  private restoreInterruptedItems(source: HTMLElement, items: Item[]): void {
+  private restoreInterruptedItems(drag: DragTransaction<S>): void {
     // SortableJS destruction can omit HA's normal rollback callback.
-    for (const item of items) {
-      if (item.classList.contains("sortable-fallback")) {
-        item.remove();
-        continue;
-      }
+    for (const ghost of drag.fallbackGhosts) ghost.remove();
+    for (const item of drag.initialItems) {
       if (item.placeholder) {
-        if (item.placeholder.parentNode === source) item.placeholder.replaceWith(item);
+        if (item.placeholder.parentNode === drag.source.list) item.placeholder.replaceWith(item);
         else item.placeholder.remove();
         delete item.placeholder;
       }
