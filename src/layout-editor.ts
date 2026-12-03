@@ -14,7 +14,7 @@ interface DraftSortState {
 
 /**
  * Dialog for editing responsive column arrangements.
- * Keeps changes in a local draft across profile switches until saving the captured view.
+ * Maintains a local draft across profile switches and saves all profiles together.
  */
 export class LayoutEditor {
   private readonly dialog = document.createElement("dialog");
@@ -164,7 +164,7 @@ export class LayoutEditor {
   private get saveButton() {
     return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
   }
-  /** Return whether the session can accept draft input: open, not saving and not dragging. */
+  /** Return whether the session is undisposed, neither it nor the host is saving, and no drag is active. */
   private canInteract() {
     return !this.disposed && !this.saving && !this.host.saving && !this.sort.active;
   }
@@ -236,7 +236,10 @@ export class LayoutEditor {
     this.renderBoard();
   }
 
-  /** Create a labeled action button with focus metadata and guards against stale or disabled actions. */
+  /**
+   * Create a labeled action button with metadata for restoring focus.
+   * Invoke its action only while the button is on the board, enabled and editing is allowed.
+   */
   private button(icon: string, label: string, group: string, action: () => void, disabled = false) {
     const button = document.createElement("button");
     button.type = "button";

@@ -27,7 +27,8 @@ interface ColumnElement extends HTMLDivElement {
 }
 /**
  * Responsive dashboard view for Column Sections.
- * Arranges Home Assistant's native sections and coordinates editing and configuration saves.
+ * Receives configuration and native sections from Home Assistant, arranges them
+ * for the current width and coordinates layout editing and configuration saves.
  */
 export class Composition extends HTMLElement implements AdapterHost {
   config!: ViewConfig;
@@ -282,7 +283,7 @@ export class Composition extends HTMLElement implements AdapterHost {
   save(change: ViewChange) {
     return HA.updateView(this, change);
   }
-  /** Open the native section picker when editing is ready; report failures for the current view. */
+  /** Open the native section picker for a destination column when editing is ready. */
   async addSection(col = this.count() - 1) {
     // Check that the view can start a section creation session.
     const target = HA.getSaveContext(this);
@@ -520,7 +521,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     const lanes = columns.map(resolveLane);
     const footerLane = resolveLane(footer);
 
-    // Remove wrappers no longer present in the resolved layout.
+    // Remove obsolete wrappers and prepare the required columns.
     for (const [s, w] of this._wrappers)
       if (!desired.has(s)) {
         w.node.remove();

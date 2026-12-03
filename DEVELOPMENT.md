@@ -63,7 +63,7 @@ npm run format
 - **Explain the reasoning where it matters.** Put a brief comment next to a surprising decision, an ordering requirement, an invariant or an assumption the code relies on. Use a small example if it explains the rule faster. Give complex ideas enough explanation to be understood.
 - **Keep the wording plain and brief.** State what happens directly. Use technical terms when they add precision. Focus on current behaviour and leave setup instructions, migration details and operational guidance in the project docs.
 - **Keep helpers where they clarify the flow.** A helper earns its place by doing one clear job. Combine small helpers when a reader has to jump between them to understand a single operation. Keep separate jobs separate. If documentation exposes unnecessary complexity, consider improving the code rather than adding more comments.
-- **Review documentation alongside the code.** Check that comments accurately describe the implementation, communicate useful guarantees and remain consistent with the surrounding code. Remove comments that merely repeat clear names or expressions.
+- **Review documentation alongside the code.** Check that comments accurately describe the implementation, communicate useful guarantees and remain consistent with the surrounding code. When revising documentation, preserve useful context and guarantees that remain accurate. Remove comments that merely repeat clear names or expressions.
 
 Review question: Can an unfamiliar developer understand the code's purpose, follow its main path and use its interfaces correctly?
 

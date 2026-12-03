@@ -112,7 +112,7 @@ export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove):
   return true;
 }
 
-/** Write a lane's section placements to view configuration, preserving other profile settings. */
+/** Update the supplied sections' column numbers and order for one profile, preserving other settings. */
 function writeColumn(
   sections: SectionConfig[],
   profile: Profile,
@@ -240,7 +240,7 @@ export function appendPlacedSection(
   return true;
 }
 
-/** Return the moved section's unique destination slot if the other indices match expected, or null. */
+/** Return the destination slot if the section occurs once and the remaining order matches, or null. */
 export function validatedSlot(order: number[], expected: number[], from: number): number | null {
   const slot = order.indexOf(from);
   if (slot < 0 || order.lastIndexOf(from) !== slot || order.length !== expected.length + 1)

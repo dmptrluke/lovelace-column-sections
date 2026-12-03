@@ -1,10 +1,14 @@
-/** Layout and configuration types shared by the dashboard view and layout editor. */
+// Layout and configuration types shared by the dashboard view and layout editor.
+
 export const profiles = ["desktop", "tablet", "mobile"] as const;
 export type Profile = (typeof profiles)[number];
 export type OrderKey = `${Profile}_order`;
 export const limits: Record<Profile, number> = { desktop: 4, tablet: 2, mobile: 1 };
 
-/** Configured placement: one-based column numbers and zero-based order within a profile. */
+/**
+ * Configured placement per profile: one-based column numbers and numeric section order.
+ * Layout edits write zero-based order within each column; footer sections have their own ordering.
+ */
 export interface SectionPlacement extends Partial<Record<Profile | OrderKey, number>> {
   region?: string;
   [key: string]: unknown;
