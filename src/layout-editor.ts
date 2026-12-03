@@ -164,7 +164,7 @@ export class LayoutEditor {
   private get saveButton() {
     return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
   }
-  /** Return whether the session is undisposed, neither it nor the host is saving, and no drag is active. */
+  /** Return whether the session is active, no save is running and no drag is active. */
   private canInteract() {
     return !this.disposed && !this.saving && !this.host.saving && !this.sort.active;
   }

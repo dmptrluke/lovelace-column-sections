@@ -283,7 +283,10 @@ export class Composition extends HTMLElement implements AdapterHost {
   save(change: ViewChange) {
     return HA.updateView(this, change);
   }
-  /** Open the native section picker for a destination column when editing is ready. */
+  /**
+   * Open the native section picker for a destination column when editing is ready.
+   * Report failures in the view if the save target is still current.
+   */
   async addSection(col = this.count() - 1) {
     // Check that the view can start a section creation session.
     const target = HA.getSaveContext(this);
