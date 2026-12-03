@@ -55,37 +55,39 @@ npm run format
 
 ## Code structure and design
 
-- **Preserve behaviour, not implementation.** Treat existing code as reference material, not a constraint. Distinguish genuine compatibility requirements from unnecessary legacy baggage. Prefer the simplest coherent architecture over the smallest possible diff.
+Use these principles to improve engineering outcomes, not as a checklist of changes to make. Apply them in proportion to the task and the code's responsibilities.
+
+- **Preserve behaviour, not implementation.** Preserve intended behaviour and established guarantees, not existing defects. Treat existing code as reference material, not a constraint. Distinguish genuine compatibility requirements from unnecessary legacy baggage. Prefer the simplest coherent architecture over the smallest possible diff, but retain satisfactory code when a change offers insufficient benefit for its cost and risk.
 - **Design for the target platform.** Use the language, framework and platform's strengths. Prefer established capabilities over custom mechanisms that serve the same purpose.
-- **Make the main path easy to follow.** Start from the entry point and arrange code so a reader can trace an input through the decisions and operations that determine the result. Keep the main flow visible rather than distributing it across layers of indirection.
+- **Make the main path easy to follow.** Arrange code so a reader can trace an input from an entry point through the decisions and operations that determine the result. Keep the main flow visible rather than distributing it across layers of indirection.
 - **Use meaningful names.** Name functions, variables and types according to their roles in the application. Use consistent terminology for related concepts. Prefer names that communicate purpose over names that describe incidental implementation details.
-- **Keep responsibilities clear.** Each function, class and module should have a coherent purpose. Separate calculating a result from acting on it where that distinction matters. Keep application policy separate from the mechanisms used to implement it.
-- **Make state and ownership clear.** Establish where information is held, who can modify it and when changes take effect. Distinguish calculated results, local state, configuration and persisted data. Avoid maintaining multiple representations of the same state without a clear need.
+- **Keep responsibilities clear.** Each function, class and module should have a coherent purpose. Separate calculating a result from acting on it where that distinction matters. Keep application policy separate from the mechanisms used to implement it. Group operations around the concepts they share rather than splitting code solely by its callers.
+- **Make state and ownership clear.** Establish where information is held, who can modify it and when changes take effect. Distinguish calculated results, local state, configuration and persisted data. Avoid maintaining multiple representations of the same state without a clear need. Distinguish live references from captured state: when an operation depends on historical information, capture the relevant values or identities when they are established.
 - **Keep related code together.** Arrange code according to its conceptual relationships and the paths readers follow through it. Keep operations near their callers when that helps understanding. Avoid rigid ordering conventions that separate closely related code. Put shared concepts in an appropriate common location.
-- **Separate functions visually.** Leave a blank line between function or method definitions, including their documentation. Use blank lines within longer functions to separate meaningful stages.
+- **Separate functions visually.** Leave a blank line between function or method definitions, keeping their documentation attached. Use blank lines within functions to separate meaningful stages.
 - **Keep helpers where they clarify the flow.** A helper earns its place by doing one clear job. Combine small helpers when a reader has to jump between them to understand a single operation. Extract substantial operations when doing so makes the calling code easier to understand. Keep separate jobs separate.
-- **Keep helper interfaces coherent.** Pass the information a helper needs to perform its responsibility. Avoid passing multiple representations of the same information where one can be derived directly from another.
-- **Make decisions and failure paths visible.** Keep important conditions, validation and error handling easy to locate. Use straightforward control flow and avoid unnecessary nesting. Handle realistic failures at the appropriate layer.
-- **Keep complexity proportionate.** Introduce abstractions, dependencies, configuration options and additional state when they serve an identifiable purpose. Avoid designing for hypothetical requirements at the expense of current readability.
+- **Keep helper interfaces coherent.** Pass the information a helper needs, without redundant arguments or unnecessarily broad context. Ensure its implementation establishes the guarantees implied by its name and interface. Consolidate related invariants where doing so prevents inconsistent validation.
+- **Make decisions and failure paths visible.** Keep important conditions, validation and error handling easy to locate. Use straightforward control flow and avoid unnecessary nesting. Handle realistic failures at the appropriate layer. Validate untrusted inputs and conditions that can change; rely on established internal invariants rather than duplicating checks without a reason.
+- **Keep complexity proportionate.** Introduce abstractions, dependencies, configuration options and additional state when they serve an identifiable purpose. Avoid designing for hypothetical requirements at the expense of current readability. Prefer consistent contracts for similar responsibilities, not uniform implementations for different ones.
 - **Prefer meaningful improvements.** Evaluate changes by whether they make the implementation easier to understand, use or maintain. Do not rearrange code, introduce helpers or rename concepts solely to satisfy a structural convention.
 - **Improve the code where documentation exposes complexity.** If an operation is difficult to explain, consider whether its structure or responsibilities need improvement. Do not compensate for unnecessarily complicated code with more comments.
 
 ## Documentation and comments
 
 - **Introduce the module.** Briefly explain its purpose and main responsibilities within the application. Introduce any central concepts a reader needs to understand the code. Leave details to the relevant functions and types.
-- **Give each non-trivial named function a short docstring.** Say what the function is for and what callers can rely on. Include return conditions, mutation, side effects, failure behaviour and assumptions where they matter. Prefer an accurate, useful contract over a shorter but incomplete description. Trivial accessors and self-explanatory callbacks do not need redundant documentation.
-- **Be precise about who does the work.** A classifier returns a decision. The caller acts on it. Describe each function's own responsibility, what it operates on and what it changes. Use terminology consistently across related operations.
+- **Document significant function contracts.** Give significant functions short docstrings describing their purpose and meaningful guarantees. Prioritise public entry points and important internal operations. Include return conditions, mutation scope, side effects, failure behaviour and assumptions where callers rely on them. Prefer an accurate, useful contract over a shorter but incomplete description. Omit redundant documentation where the name and signature already communicate what callers need to know.
+- **Be precise about who does the work.** A classifier returns a decision. The caller acts on it. Describe each function's own responsibility, what it operates on and what it changes. Distinguish the parts of a data structure it modifies from those it preserves. Use terminology consistently across related operations.
 - **Document important data representations.** Explain conventions, constraints and relationships that are not apparent from the types alone. Keep these explanations alongside the relevant types or declarations.
-- **Add chapter markers in longer functions.** Put short comments before meaningful stages so readers can scan the flow. Use whitespace to separate stages where it improves readability. Avoid narrating individual operations.
+- **Mark meaningful stages.** Use short comments before meaningful stages in a function where they improve navigation. Prefer clear names and whitespace where those already make the structure apparent. Avoid narrating individual operations.
 - **Explain the reasoning where it matters.** Put a brief comment next to a surprising decision, an ordering requirement, an invariant or an assumption the code relies on. Use a small example if it explains the rule faster. Give complex ideas enough explanation to be understood.
 - **Keep the wording plain and brief.** State what happens directly. Use technical terms when they add precision. Focus on current behaviour and leave setup instructions, migration details and operational guidance in the project docs.
-- **Review documentation alongside the code.** Check that comments accurately describe the implementation and communicate useful context and guarantees. When revising documentation, preserve useful information that remains accurate. Remove comments that merely repeat clear names or expressions.
+- **Review documentation alongside the code.** Check that comments accurately describe the implementation and communicate useful context and guarantees. When revising documentation, preserve useful information that remains accurate, especially compatibility knowledge. Remove comments that merely repeat clear names or expressions.
 
 ## Review criteria
 
-Review the finished implementation as though another developer had submitted it.
+Assess the resulting implementation using these criteria. See [Engineering workflow](ENGINEERING-WORKFLOW.md) for the review and verification process.
 
-- **Correctness:** Does it reliably deliver the intended behaviour?
+- **Correctness:** Does it reliably deliver the intended behaviour and established guarantees?
 - **Coherence:** Is there one clear implementation of each responsibility?
 - **Simplicity:** Could we achieve the same result with fewer concepts, states or mechanisms?
 - **Platform fit:** Are we taking advantage of platform capabilities?
@@ -94,7 +96,7 @@ Review the finished implementation as though another developer had submitted it.
 - **Proportionality:** Is the complexity justified by the problem being solved?
 - **Documentation:** Can an unfamiliar developer understand the code's purpose, follow its main path and use its interfaces correctly?
 
-A particularly useful question: If this application didn't already exist, would I build it this way?
+Given what we now know about the requirements and platform constraints, would we choose this design today? If not, is the improvement sufficient to justify changing the existing implementation?
 
 ## Home Assistant integration
 
