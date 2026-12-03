@@ -12,6 +12,7 @@ interface DraftSortState {
   lanes: Lanes;
 }
 
+/** Edit a local draft of all responsive layouts and save it as one view change. */
 export class LayoutEditor {
   private readonly dialog = document.createElement("dialog");
   private readonly draft: Draft;
@@ -23,6 +24,7 @@ export class LayoutEditor {
   private saving = false;
   private disposed = false;
 
+  /** Capture the initial layout and construct the dialog and drag controller. */
   constructor(
     private readonly host: EditorHost,
     private readonly target: SaveContext,
@@ -30,8 +32,10 @@ export class LayoutEditor {
     group: string,
     private readonly onClose: (restoreFocus: boolean) => void,
   ) {
+    // Keep the original arrangement for change detection and edit a separate copy.
     this.original = createDraft(target.view);
     this.draft = structuredClone(this.original);
+    // Restrict drag transactions to the current draft profile.
     this.sort = new ConnectedSort<DraftSortState>({
       group,
       available: () => HA.available(host, "ha-sortable"),
@@ -60,6 +64,7 @@ export class LayoutEditor {
         else this.refresh();
       },
     });
+    // Build the dialog and bind its controls.
     const dialog = this.dialog;
     dialog.className = "layout-dialog";
     dialog.setAttribute("aria-labelledby", "column-layout-title");
@@ -95,6 +100,7 @@ export class LayoutEditor {
     dialog.addEventListener("close", () => this.dispose(true));
     this.count = requiredElement<HTMLSelectElement>(dialog, ".layout-count select");
     this.board = requiredElement(dialog, ".layout-board");
+    // Create the responsive profile tabs.
     this.tabs = profiles.map((profile) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -107,6 +113,7 @@ export class LayoutEditor {
       return button;
     });
     requiredElement(dialog, ".layout-tabs").append(...this.tabs);
+    // Handle changes to the selected profile's column count.
     this.count.onchange = () => {
       if (!this.canInteract()) return;
       this.draft[this.profile] = changeColumnCount(
@@ -118,6 +125,7 @@ export class LayoutEditor {
     };
   }
 
+  /** Mount and show the dialog, reporting errors to the host view. */
   open(root: ShadowRoot) {
     root.append(this.dialog);
     try {
@@ -129,6 +137,7 @@ export class LayoutEditor {
     }
   }
 
+  /** Close the session, release drag controls and notify the host. */
   dispose(restoreFocus = false) {
     if (this.disposed) return;
     this.disposed = true;
@@ -138,22 +147,28 @@ export class LayoutEditor {
     this.onClose(restoreFocus);
   }
 
+  /** Close the dialog when no save or drag is in progress. */
   private requestClose() {
     if (this.canInteract()) this.dispose(true);
   }
 
+  /** Return the editable lanes for the selected profile. */
   private get lanes() {
     return this.draft[this.profile];
   }
+  /** Return the dialog's Save button. */
   private get saveButton() {
     return requiredElement<HTMLButtonElement>(this.dialog, ".layout-save");
   }
+  /** Return whether draft controls can accept input. */
   private canInteract() {
     return !this.disposed && !this.saving && !this.host.saving && !this.sort.active;
   }
+  /** Check whether the host configuration still matches the captured view. */
   private baselineMatches() {
     return HA.sameConfig(this.host.config, this.target.view);
   }
+  /** Check whether the captured view is still editable and can be saved. */
   private targetReady() {
     return (
       HA.currentTarget(this.host, this.target) &&
@@ -163,7 +178,9 @@ export class LayoutEditor {
     );
   }
 
+  /** Save a changed draft against its original view; keep the dialog open on failure. */
   private async save() {
+    // Check the save target and discard unchanged drafts.
     if (!this.canInteract() || !this.targetReady() || !this.baselineMatches()) {
       this.refresh();
       return;
@@ -172,6 +189,7 @@ export class LayoutEditor {
       this.dispose(true);
       return;
     }
+    // Save all profiles together, checking the target again before writing.
     this.saving = true;
     this.refresh();
     const ok = await HA.updateView(this.host, (view) => {
@@ -189,6 +207,7 @@ export class LayoutEditor {
     }
   }
 
+  /** Update the profile controls and render its draft columns. */
   private renderProfile() {
     this.tabs.forEach((button, index) =>
       button.setAttribute("aria-pressed", String(profiles[index] === this.profile)),
@@ -207,6 +226,7 @@ export class LayoutEditor {
     this.renderBoard();
   }
 
+  /** Create a labeled action button with focus metadata and interaction guards. */
   private button(icon: string, label: string, group: string, action: () => void, disabled = false) {
     const button = document.createElement("button");
     button.type = "button";
@@ -224,6 +244,7 @@ export class LayoutEditor {
     return button;
   }
 
+  /** Return a section label from its heading, title, strategy or index. */
   private label(index: number) {
     const section = this.target.view.sections?.[index];
     return (
@@ -234,11 +255,14 @@ export class LayoutEditor {
     );
   }
 
+  /** Move a draft section and redraw the board if its position changed. */
   private move(move: SectionMove) {
     if (moveInColumns(this.lanes, move)) this.renderBoard();
   }
 
+  /** Rebuild the selected profile's column controls and restore keyboard focus. */
   private renderBoard(focusGroup?: string) {
+    // Capture keyboard focus before rebuilding the board.
     if (this.disposed || this.sort.active) return;
     const focused = (this.dialog.getRootNode() as ShadowRoot).activeElement as HTMLElement | null;
     const group = focused?.dataset.focusGroup && (focusGroup ?? focused.dataset.focusGroup);
@@ -248,6 +272,7 @@ export class LayoutEditor {
     this.board.style.setProperty("--draft-count", String(lanes.length));
     this.sort.clear();
     this.board.replaceChildren();
+    // Build each column and its reorder and removal controls.
     lanes.forEach((lane, col) => {
       const panel = document.createElement("div");
       panel.className = "layout-lane";
@@ -290,6 +315,7 @@ export class LayoutEditor {
       );
       const list = document.createElement("div");
       list.className = "layout-list";
+      // Build each section and its movement controls.
       lane.forEach((index, slot) => {
         const item = document.createElement("div");
         item.className = "layout-item";
@@ -344,6 +370,7 @@ export class LayoutEditor {
       this.board.append(panel);
     });
     this.refresh();
+    // Restore focus to the corresponding action or another available control.
     if (group) {
       const candidates = [
         ...this.board.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"),
@@ -356,12 +383,14 @@ export class LayoutEditor {
     }
   }
 
+  /** Update control availability and status, closing the dialog if its target changed. */
   refresh(ready = this.targetReady()) {
     if (this.disposed) return;
     if (!HA.currentTarget(this.host, this.target) || !this.host._edit) {
       this.dispose();
       return;
     }
+    // Synchronize drag availability and determine the current editing status.
     const unchanged = this.baselineMatches();
     const saving = this.saving || this.host.saving;
     const busy = saving || this.sort.active;
@@ -376,6 +405,7 @@ export class LayoutEditor {
           : !sortable
             ? "Drag and drop unavailable. Use the arrow controls."
             : "";
+    // Apply the current interaction state to the controls.
     this.saveButton.disabled = busy || !ready || !unchanged;
     for (const button of this.dialog.querySelectorAll<HTMLButtonElement>(
       "button:not(.layout-save)",

@@ -25,6 +25,7 @@ interface ColumnElement extends HTMLDivElement {
   lane: HTMLDivElement;
   add: HTMLButtonElement | null;
 }
+/** Render a responsive dashboard view using Home Assistant's native section elements. */
 export class Composition extends HTMLElement implements AdapterHost {
   config!: ViewConfig;
   _sections: unknown[] = [];
@@ -56,15 +57,18 @@ export class Composition extends HTMLElement implements AdapterHost {
   creatingSection = false;
   private layoutEditor: LayoutEditor | null = null;
 
+  /** Set up the view DOM, drag controller and observers. */
   constructor() {
     super();
     this.root = this.attachShadow({ mode: "open" });
+    // Configure drag transactions against the current view snapshot.
     this.mainSort = new ConnectedSort<MainSortState>({
       group: this.sortGroup,
       available: () => HA.available(this, "ha-sortable"),
       onFailure: (error) => HA.reportFailure(this, "ha-sortable", error),
       itemSelector: ".section",
       handleSelector: ".section-actions .handle",
+      // Capture the section configuration and lanes before a drag.
       snapshot: () => {
         if (
           !this.config ||
@@ -84,6 +88,7 @@ export class Composition extends HTMLElement implements AdapterHost {
           lanes: columns,
         };
       },
+      // Check that the drag still belongs to the same layout.
       valid: (s) =>
         this.isConnected &&
         this._edit &&
@@ -105,6 +110,7 @@ export class Composition extends HTMLElement implements AdapterHost {
         }
       },
     });
+    // Mount the view template and start observing size and section changes.
     this.root.innerHTML = viewTemplate;
     this.page = requiredElement<HTMLElement>(this.root, ".wrapper");
     this.grid = requiredElement<HTMLDivElement>(this.root, ".columns");
@@ -117,15 +123,18 @@ export class Composition extends HTMLElement implements AdapterHost {
       if (this.adoptReplacements()) this.schedule();
     });
   }
+  /** Return whether a section drag is active. */
   get drag() {
     return this.mainSort.active;
   }
+  /** Start observing the view and native components when attached. */
   connectedCallback() {
     this.connection++;
     this.ro.observe(this);
     this.schedule();
     HA.observeNative(this);
   }
+  /** Release observers and editing UI when detached. */
   disconnectedCallback() {
     this.layoutEditor?.dispose();
     HA.stopObserving(this);
@@ -135,11 +144,13 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.adoptReplacements();
     this.unmountEditor();
   }
+  /** Replace the view configuration and schedule a render. */
   setConfig(c: ViewConfig) {
     this.mainSort.invalidate();
     this.config = c;
     this.schedule();
   }
+  /** Accept the native sections and invalidate a drag if their identities change. */
   set sections(s: unknown) {
     const next: unknown[] = Array.isArray(s) ? s : [];
     if (next.length !== this._sections.length || next.some((el, i) => el !== this._sections[i]))
@@ -147,13 +158,16 @@ export class Composition extends HTMLElement implements AdapterHost {
     this._sections = next.slice();
     this.schedule();
   }
+  /** Return the current native section elements. */
   get sections(): unknown[] {
     return this._sections;
   }
+  /** Accept the native badges and schedule a render. */
   set badges(b: HTMLElement[] | null | undefined) {
     this._badges = b || [];
     this.schedule();
   }
+  /** Update the Home Assistant context and propagate it to mounted native editors. */
   set hass(h: HassContext | undefined) {
     const changedAvailability = !!this._hass !== !!h;
     this._hass = h;
@@ -164,9 +178,11 @@ export class Composition extends HTMLElement implements AdapterHost {
     for (const wrapper of this._wrappers.values())
       HA.setHass(wrapper.editor, this, "hui-section-edit-mode", h);
   }
+  /** Return the current Home Assistant context. */
   get hass() {
     return this._hass;
   }
+  /** Update dashboard context and editing state, closing sessions tied to an old target. */
   set lovelace(v: LovelaceContext | undefined) {
     if (this._lovelace?.urlPath !== v?.urlPath || this._lovelace?.saveConfig !== v?.saveConfig) {
       this.mainSort.invalidate();
@@ -180,9 +196,11 @@ export class Composition extends HTMLElement implements AdapterHost {
     }
     this.schedule();
   }
+  /** Return the current dashboard context. */
   get lovelace() {
     return this._lovelace;
   }
+  /** Update the view path and invalidate edits tied to a different path. */
   set path(p: ConfigPath | undefined) {
     if (JSON.stringify(p) !== JSON.stringify(this._path)) {
       this.mainSort.invalidate();
@@ -191,9 +209,11 @@ export class Composition extends HTMLElement implements AdapterHost {
     this._path = p;
     this.schedule();
   }
+  /** Return the view's current configuration path. */
   get path() {
     return this._path;
   }
+  /** Queue a single render while the view is connected and not being dragged. */
   schedule() {
     if (this._pending) return;
     this._pending = true;
@@ -202,11 +222,13 @@ export class Composition extends HTMLElement implements AdapterHost {
       if (this.isConnected && this.config && !this.drag) this.renderView();
     });
   }
+  /** Return how many minimum-width columns fit in the available view width. */
   capacity() {
     const pixels = (value: string, fallback: number) => {
       const parsed = parseFloat(value);
       return Number.isFinite(parsed) ? parsed : fallback;
     };
+    // Read the column sizing and spacing from CSS.
     const style = getComputedStyle(this);
     const wrapper = getComputedStyle(this.page);
     const gap = Math.max(
@@ -217,15 +239,19 @@ export class Composition extends HTMLElement implements AdapterHost {
       ),
     );
     const min = Math.max(1, pixels(style.getPropertyValue("--column-min-width"), 320));
+    // Account for wrapper padding and the gaps between columns.
     const padding = pixels(wrapper.paddingLeft, gap) + pixels(wrapper.paddingRight, gap);
     return Math.max(1, Math.floor((this.clientWidth - padding + gap) / (min + gap)));
   }
+  /** Return the responsive profile for the current width. */
   profile() {
     return activeProfile(this.config, this.capacity());
   }
+  /** Return the configured column count for the current profile. */
   count() {
     return profileCount(this.config, this.profile());
   }
+  /** Synchronize native header and footer elements with the current configuration. */
   headerFooter() {
     const header = HA.chrome(
       "hui-view-header",
@@ -247,10 +273,13 @@ export class Composition extends HTMLElement implements AdapterHost {
     if (footer !== this.nativeFooter) this.nativeFooter?.remove();
     this.nativeFooter = footer;
   }
+  /** Apply a configuration change through the Home Assistant adapter. */
   save(change: ViewChange) {
     return HA.updateView(this, change);
   }
+  /** Open the native section picker for a column and report failures in the view. */
   async addSection(col = this.count() - 1) {
+    // Check that the view can start a section creation session.
     const target = HA.getSaveContext(this);
     if (
       !this._edit ||
@@ -264,6 +293,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       return;
     const profile = this.profile();
     if (col < 0 || col >= this.count()) return;
+    // Open the picker and keep competing edits disabled until it finishes.
     this.creatingSection = true;
     this.schedule();
     try {
@@ -278,6 +308,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       this.schedule();
     }
   }
+  /** Save a drag result if the section configuration and column count still match. */
   async commitMove(move: SectionMove, state: MainSortState) {
     await this.save((view) => {
       if (
@@ -288,6 +319,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       return moveSection(view, state.profile, move);
     });
   }
+  /** Create a column element and its outer lane. */
   makeColumn(index: number): ColumnElement {
     const lane = document.createElement("div");
     lane.className = "lane";
@@ -300,6 +332,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     lane.append(col);
     return col;
   }
+  /** Wrap a native section in a movable container. */
   makeSection(section: HTMLElement): SectionWrapper {
     const node = document.createElement("div");
     node.className = "section";
@@ -312,6 +345,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       editor: null,
     };
   }
+  /** Create and mount the Add section control for a column. */
   makeAddButton(col: ColumnElement): HTMLButtonElement {
     const add = document.createElement("button");
     add.type = "button";
@@ -329,6 +363,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     col.add = add;
     return add;
   }
+  /** Remove drag controls, native section editors and the layout toolbar. */
   unmountEditor() {
     this.mainSort.clear();
     for (const col of this._cols) {
@@ -339,11 +374,13 @@ export class Composition extends HTMLElement implements AdapterHost {
     this.toolbar?.remove();
     this.toolbar = null;
   }
+  /** Synchronize editing controls with the current view and native component availability. */
   updateEditor(ready: boolean) {
     if (!this._edit) {
       this.unmountEditor();
       return;
     }
+    // Mount the layout toolbar if needed.
     if (!this.toolbar) {
       const bar = document.createElement("div");
       bar.className = "layout-toolbar";
@@ -356,6 +393,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     const sortable = ready && HA.available(this, "ha-sortable");
     const enabled = !this.saving && !this.layoutEditor && !this.creatingSection;
     requiredElement<HTMLButtonElement>(this.toolbar, "button").disabled = !ready || !enabled;
+    // Mount native section editors and update drag handles.
     for (const w of this._wrappers.values()) {
       identify(w.node, w.index);
       HA.sectionEditor(w, this, this.config.sections?.[w.index] || {}, ready);
@@ -366,6 +404,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     else this.mainSort.clear();
     const draggable = sortable && editorsAvailable && enabled && HA.available(this, "ha-sortable");
     for (const w of this._wrappers.values()) HA.bindHandle(w, this, draggable);
+    // Update each column's Add section control.
     for (const col of this._cols) {
       const add = col.add ?? this.makeAddButton(col);
       const text = this.creatingSection
@@ -379,6 +418,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       add.toggleAttribute("data-loading", this.creatingSection);
     }
   }
+  /** Open a layout editing session for the current save target. */
   openLayout() {
     if (
       !this.isConnected ||
@@ -390,6 +430,7 @@ export class Composition extends HTMLElement implements AdapterHost {
       !HA.sectionState(this).ready
     )
       return;
+    // Capture the save target for the lifetime of the dialog.
     const target = HA.captureSaveContext(this);
     if (!target) return;
     const session = new LayoutEditor(
@@ -412,6 +453,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     session.open(this.root);
     this.schedule();
   }
+  /** Adopt native replacement sections and return whether any were found. */
   private adoptReplacements(): boolean {
     let changed = false;
     for (const [section, wrapper] of this._wrappers) {
@@ -437,6 +479,7 @@ export class Composition extends HTMLElement implements AdapterHost {
     return changed;
   }
 
+  /** Observe mounted wrappers for native section replacements. */
   private observeSections() {
     this.sectionObserver.disconnect();
     for (const wrapper of this._wrappers.values()) {
@@ -445,8 +488,10 @@ export class Composition extends HTMLElement implements AdapterHost {
     }
   }
 
+  /** Reconcile native section wrappers and columns with the resolved layout. */
   placeSections({ columns, footer }: ResolvedLayout) {
     const count = columns.length;
+    // Resolve configured indices to unique native elements for this view.
     const desired = new Set<HTMLElement>();
     const resolveLane = (indices: number[]) =>
       indices.flatMap((index) => {
@@ -462,16 +507,19 @@ export class Composition extends HTMLElement implements AdapterHost {
       });
     const lanes = columns.map(resolveLane);
     const footerLane = resolveLane(footer);
+    // Remove wrappers no longer present in the resolved layout.
     for (const [s, w] of this._wrappers)
       if (!desired.has(s)) {
         w.node.remove();
         this._wrappers.delete(s);
       }
+    // Create any additional columns.
     while (this._cols.length < count) {
       const col = this.makeColumn(this._cols.length);
       this._cols.push(col);
       this.grid.append(col.lane);
     }
+    // Reuse existing wrappers so native section elements survive layout changes.
     const placeLane = (
       items: ReturnType<typeof resolveLane>,
       parent: HTMLElement,
@@ -491,8 +539,10 @@ export class Composition extends HTMLElement implements AdapterHost {
     };
     lanes.forEach((items, col) => placeLane(items, this._cols[col], false));
     placeLane(footerLane, this.footer, true);
+    // Remove surplus columns after relocating their sections.
     while (this._cols.length > count) this._cols.pop()!.lane.remove();
   }
+  /** Display missing content, save context or editing capabilities. */
   updateDiagnostics(sectionStatus: ReturnType<typeof HA.sectionState>, ready: boolean) {
     const issues: string[] = [];
     if (!sectionStatus.ready) issues.push(sectionStatus.detail);
@@ -510,10 +560,13 @@ export class Composition extends HTMLElement implements AdapterHost {
     }
     requiredElement(this.root, ".compat-warning").textContent = issues.join(" ");
   }
+  /** Resolve and render the current profile, then synchronize editing UI and diagnostics. */
   renderView() {
     if (this.drag) return;
+    // Adopt replacements and pause observation while rearranging the DOM.
     this.adoptReplacements();
     this.sectionObserver.disconnect();
+    // Resolve the layout and apply its sizing.
     const profile = this.profile();
     const layout = resolveLayout(this.config, profile);
     this.renderedProfile = profile;
@@ -524,8 +577,10 @@ export class Composition extends HTMLElement implements AdapterHost {
       "--section-gap",
       (this.config.column_layout?.section_gap ?? 24) + "px",
     );
+    // Place sections, header and footer.
     this.placeSections(layout);
     this.headerFooter();
+    // Update editor readiness and resume observing section replacements.
     const status = HA.sectionState(this);
     const ready = status.ready && HA.canSave(this);
     this.updateEditor(ready);
