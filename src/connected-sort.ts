@@ -212,10 +212,7 @@ export class ConnectedSort<S extends SortState = SortState> {
     if (this.drag) return;
     const state = this.options.snapshot();
     const valid =
-      !!state &&
-      this.available() &&
-      !entry.sort.disabled &&
-      this.matchesLaneOrder(state.lanes);
+      !!state && this.available() && !entry.sort.disabled && this.matchesLaneOrder(state.lanes);
     // SortableJS 1.15.7 marks and appends its fallback clone before emitting start.
     // Capture its identity before native cleanup can remove the marker.
     const initialItems: Item[] = [];
