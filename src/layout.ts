@@ -2,7 +2,8 @@
  * Responsive layout resolution and editing for Column Sections.
  * Determines section placement for each screen profile and provides operations
  * for editing arrangements and applying them to view configuration.
- * Working arrangements identify sections by their configuration index.
+ * Working arrangements identify sections by their configuration index. Applying a draft
+ * updates column counts and placement metadata. Saving is the caller's responsibility.
  */
 import { profiles, limits } from "./types";
 import type {
@@ -46,7 +47,10 @@ function isFooter(section: SectionConfig): boolean {
   return section.column_layout?.region === "footer";
 }
 
-/** Calculate ordered column and footer section indices without modifying the view configuration. */
+/**
+ * Calculate ordered column and footer section indices without modifying the view.
+ * Implicit placement uses the original section index, including preceding footer sections.
+ */
 export function resolveLayout(view: ViewConfig, profile: Profile): ResolvedLayout {
   const count = profileCount(view, profile);
   const columns: Lanes = Array.from({ length: count }, () => []);
@@ -89,7 +93,8 @@ export function createDraft(view: ViewConfig): Draft {
 
 /**
  * Move a section within the supplied column arrangement in place, clamping its destination slot.
- * Return false without modifying the arrangement for invalid or unchanged moves.
+ * Assumes each section index occurs once. Return false without modifying the arrangement
+ * if the move is invalid or would leave the section in its current position.
  */
 export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove): boolean {
   if (
@@ -112,8 +117,11 @@ export function moveInColumns(columns: Lanes, { from, col, slot }: SectionMove):
   return true;
 }
 
-/** Update the supplied sections' column numbers and order for one profile, preserving other settings. */
-function writeColumn(
+/**
+ * Write one lane's placement metadata for a profile: one-based column, zero-based order.
+ * Indices must refer to existing non-footer sections. Preserve all other settings.
+ */
+function writeColumnPlacement(
   sections: SectionConfig[],
   profile: Profile,
   col: number,
@@ -127,17 +135,21 @@ function writeColumn(
 }
 
 /**
- * Update section placement in the supplied view configuration for one profile.
+ * Move a section and write explicit placement for every non-footer section in that profile.
  * Return false without writing for invalid or unchanged moves.
  */
 export function moveSection(view: ViewConfig, profile: Profile, move: SectionMove): boolean {
   const { columns } = resolveLayout(view, profile);
   if (!moveInColumns(columns, move)) return false;
-  columns.forEach((indices, col) => writeColumn(view.sections ?? [], profile, col, indices));
+  const sections = view.sections ?? [];
+  columns.forEach((indices, col) => writeColumnPlacement(sections, profile, col, indices));
   return true;
 }
 
-/** Return new lanes with overflow in the last column, or the original lanes on invalid counts. */
+/**
+ * Return independent lanes with overflow in the last column, even if the count is unchanged.
+ * Return the original lanes on invalid counts.
+ */
 export function changeColumnCount(columns: Lanes, profile: Profile, count: number): Lanes {
   if (!Number.isInteger(count) || count < 1 || count > limits[profile]) return columns;
   const next = columns.slice(0, count).map((lane) => lane.slice());
@@ -181,7 +193,8 @@ export function validateDraft(sections: SectionConfig[], draft: Draft): boolean 
 
 /**
  * Apply the draft's column counts and section placements to the view configuration in place.
- * Return true on success; throw on an invalid draft before modifying the view.
+ * Leave footer sections and unrelated settings untouched. Return true on success;
+ * throw on an invalid draft before modifying the view.
  */
 export function applyDraft(view: ViewConfig, draft: Draft): boolean {
   const sections = view.sections ?? [];
@@ -191,14 +204,16 @@ export function applyDraft(view: ViewConfig, draft: Draft): boolean {
   for (const profile of profiles) {
     const columns = draft[profile];
     nextProfiles[profile] = { ...nextProfiles[profile], columns: columns.length };
-    columns.forEach((indices, col) => writeColumn(sections, profile, col, indices));
+    columns.forEach((indices, col) => writeColumnPlacement(sections, profile, col, indices));
   }
   return true;
 }
 
 /**
- * Append a column section to the view in place and set its placement in every profile.
- * Return true, or throw on an invalid section or destination before modifying the view.
+ * Append a shallow copy of the section with independent placement metadata.
+ * Write placement only for the destination lane in each profile, leaving other lanes implicit
+ * if they were implicit before. Return true, or throw on an invalid section or destination
+ * before modifying the view.
  */
 export function appendPlacedSection(
   view: ViewConfig,
@@ -235,12 +250,15 @@ export function appendPlacedSection(
     const target = key === profile ? col : 0;
     const indices = draft[key][target];
     indices.push(index);
-    writeColumn(sections, key, target, indices);
+    writeColumnPlacement(sections, key, target, indices);
   }
   return true;
 }
 
-/** Return the destination slot if the section occurs once and the remaining order matches, or null. */
+/**
+ * Return the moved section's slot in the observed lane if it occurs exactly once and all
+ * other indices match the expected order (which excludes the moved section), or null.
+ */
 export function validatedSlot(order: number[], expected: number[], from: number): number | null {
   const slot = order.indexOf(from);
   if (slot < 0 || order.lastIndexOf(from) !== slot || order.length !== expected.length + 1)

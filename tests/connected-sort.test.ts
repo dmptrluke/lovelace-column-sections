@@ -113,7 +113,10 @@ it.each([
   const x = setup();
   const original = x.lists.map((l) => [...l.children]);
   x.drop(col, slot);
-  x.onEnd.mockImplementation(() => expect(x.lists.map((l) => [...l.children])).toEqual(original));
+  x.onEnd.mockImplementation(() => {
+    expect(x.sort.active).toBe(false);
+    expect(x.lists.map((l) => [...l.children])).toEqual(original);
+  });
   await x.finish();
   expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col, slot }, x.state, null);
   expect(x.sort.active).toBe(false);
@@ -388,4 +391,46 @@ it("accepts a CustomEvent payload as well as HA's plain Event payload", async ()
   );
   await x.finish();
   expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 0, slot: 1 }, x.state, null);
+});
+
+it("retains the fallback index convention after native clone cleanup", async () => {
+  const x = setup();
+  const ghost = x.lists[0].children[0].cloneNode(true) as HTMLElement;
+  ghost.classList.add("sortable-fallback");
+  x.lists[0].append(ghost);
+  x.start();
+  const item = x.lists[0].children[0];
+  x.lists[0].append(item);
+  const reportedIndex = [...x.lists[0].children].indexOf(item);
+  ghost.classList.remove("sortable-fallback");
+  ghost.remove();
+  x.event(0, "item-moved", { oldIndex: 0, newIndex: reportedIndex });
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith({ from: 0, col: 0, slot: 1 }, x.state, null);
+});
+
+it("recovers a fallback drag even after its clone loses the fallback marker", async () => {
+  vi.useFakeTimers();
+  const x = setup();
+  const original = [...x.lists[0].children];
+  const ghost = original[0].cloneNode(true) as HTMLElement;
+  ghost.classList.add("sortable-fallback");
+  x.lists[0].append(ghost);
+  x.start();
+  ghost.classList.remove("sortable-fallback");
+  document.dispatchEvent(new Event("pointercancel", { bubbles: true }));
+  await vi.runAllTimersAsync();
+  expect(x.sort.active).toBe(false);
+  expect(ghost.isConnected).toBe(false);
+  expect([...x.lists[0].children]).toEqual(original);
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
+});
+
+it("rejects a captured layout that no longer matches the mounted lane count", async () => {
+  const x = setup();
+  x.drop(0, 1);
+  x.state.lanes.push([]);
+  await x.finish();
+  expect(x.onEnd).toHaveBeenCalledExactlyOnceWith(null, x.state, expect.any(String));
+  expect(x.sort.active).toBe(false);
 });

@@ -116,6 +116,27 @@ describe("section moves", () => {
     expect(config).toEqual(before);
   });
 
+  it("writes explicit placement for the whole moved profile without reordering sections", () => {
+    const config: ViewConfig = {
+      sections: [
+        { title: "A", column_layout: { custom: "keep", tablet: 2 } },
+        { title: "Footer", column_layout: { region: "footer" } },
+        { title: "B" },
+        { title: "C" },
+      ],
+    };
+    const before = structuredClone(config);
+    expect(moveSection(config, "desktop", { from: 0, col: 1, slot: 0 })).toBe(true);
+    expect(config.sections).toEqual([
+      { title: "A", column_layout: { custom: "keep", tablet: 2, desktop: 2, desktop_order: 0 } },
+      before.sections![1],
+      { title: "B", column_layout: { desktop: 3, desktop_order: 0 } },
+      { title: "C", column_layout: { desktop: 1, desktop_order: 0 } },
+    ]);
+    expect(resolveLayout(config, "tablet")).toEqual(resolveLayout(before, "tablet"));
+    expect(resolveLayout(config, "mobile")).toEqual(resolveLayout(before, "mobile"));
+  });
+
   it("moves only the requested profile when desktop has two columns", () => {
     const config = view();
     config.column_layout = { profiles: { desktop: { columns: 2 } } };
