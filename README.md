@@ -1,4 +1,4 @@
-# Column Sections [![Build status](https://img.shields.io/github/actions/workflow/status/dmptrluke/lovelace-column-sections/check.yml?branch=main)](https://github.com/dmptrluke/lovelace-column-sections/actions/workflows/check.yml)
+# Column Sections <!-- ha-marketplace:exclude-start -->[![Build status](https://img.shields.io/github/actions/workflow/status/dmptrluke/lovelace-column-sections/check.yml?branch=main)](https://github.com/dmptrluke/lovelace-column-sections/actions/workflows/check.yml)<!-- ha-marketplace:exclude-end -->
 
 Column Sections is a custom Home Assistant dashboard view with independently arranged, responsive columns. Each column stacks its sections vertically, with separate arrangements for desktop, tablet and mobile.
 
@@ -12,17 +12,19 @@ Column Sections is a custom Home Assistant dashboard view with independently arr
 - Native Home Assistant section editing, section creation, headers and footers.
 - Full-width footer sections.
 
-## Installation
-
 Requires Home Assistant 2026.11.3 or newer.
+
+<!-- ha-marketplace:exclude-start -->
+
+## Installation
 
 ### Marketplace
 
-1. Open **Settings → Marketplace** and select **Add from link**.
-2. Enter `https://github.com/dmptrluke/lovelace-column-sections` and select **Add**. Connect your GitHub account if prompted, and select Dashboard if asked for the type.
-3. Install Column Sections and reload the dashboard.
+[![Open in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=dmptrluke&repository=lovelace-column-sections&category=plugin)
 
-The Marketplace registers the JavaScript module for dashboards that manage resources in storage mode. For YAML-managed resources, use the resource URL provided by the installer.
+1. Open **Settings → Marketplace**.
+2. Search for **Column Sections** and install it.
+3. Reload your dashboard.
 
 ### Manual installation
 
@@ -42,7 +44,11 @@ lovelace:
 
 When updating a manually installed copy, replace the file and change its URL version.
 
+<!-- ha-marketplace:exclude-end -->
+
 ## Usage
+
+The Marketplace registers the JavaScript module for dashboards that manage resources in storage mode. For YAML-managed resources, use the resource URL provided by the installer.
 
 To convert an existing Sections view, edit the view's YAML configuration and change its type from `sections` to `custom:column-sections`. Existing sections and their cards are retained.
 
@@ -120,6 +126,8 @@ Column Sections uses Home Assistant's native frontend components for section and
 
 Tested on Home Assistant 2026.11.3 and 2026.12.0 using desktop and mobile browsers.
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Development
 
 See [DEVELOPMENT.md](DEVELOPMENT.md) for build instructions, testing and releases.
@@ -127,3 +135,5 @@ See [DEVELOPMENT.md](DEVELOPMENT.md) for build instructions, testing and release
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+<!-- ha-marketplace:exclude-end -->
